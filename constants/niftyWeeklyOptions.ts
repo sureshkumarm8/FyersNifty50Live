@@ -1,6 +1,6 @@
 // Nifty Weekly Options - Manually curated for current week
-// Expiry: 2026-12-01 (Next Tuesday)
-// Range: every listed strike (17350 to 29050); callers filter ATM ± 20 strikes
+// Expiry: 2026-12-08 (Next Tuesday)
+// Range: every listed strike (18550 to 29050); callers filter ATM ± 20 strikes
 
 export interface NiftyOption {
   security_id: string;
@@ -9,2363 +9,2123 @@ export interface NiftyOption {
 }
 
 // Current week expiry date (auto-updated by generateWeeklyOptions.cjs)
-export const CURRENT_EXPIRY_DATE = '2026-12-01';
-export const CURRENT_EXPIRY_FORMATTED = '01-DEC-26';
+export const CURRENT_EXPIRY_DATE = '2026-12-08';
+export const CURRENT_EXPIRY_FORMATTED = '08-DEC-26';
 
 export const NIFTY_WEEKLY_OPTIONS: NiftyOption[] = [
   {
-    "security_id": "50784",
-    "strike": 17350,
-    "type": "PE"
-  },
-  {
-    "security_id": "50781",
-    "strike": 17350,
-    "type": "CE"
-  },
-  {
-    "security_id": "50818",
-    "strike": 17400,
-    "type": "PE"
-  },
-  {
-    "security_id": "50798",
-    "strike": 17400,
-    "type": "CE"
-  },
-  {
-    "security_id": "48465",
-    "strike": 17450,
-    "type": "PE"
-  },
-  {
-    "security_id": "48464",
-    "strike": 17450,
-    "type": "CE"
-  },
-  {
-    "security_id": "48467",
-    "strike": 17500,
-    "type": "PE"
-  },
-  {
-    "security_id": "48466",
-    "strike": 17500,
-    "type": "CE"
-  },
-  {
-    "security_id": "35037",
-    "strike": 17550,
-    "type": "PE"
-  },
-  {
-    "security_id": "35036",
-    "strike": 17550,
-    "type": "CE"
-  },
-  {
-    "security_id": "35039",
-    "strike": 17600,
-    "type": "PE"
-  },
-  {
-    "security_id": "35038",
-    "strike": 17600,
-    "type": "CE"
-  },
-  {
-    "security_id": "46843",
-    "strike": 17650,
-    "type": "PE"
-  },
-  {
-    "security_id": "46842",
-    "strike": 17650,
-    "type": "CE"
-  },
-  {
-    "security_id": "46845",
-    "strike": 17700,
-    "type": "PE"
-  },
-  {
-    "security_id": "46844",
-    "strike": 17700,
-    "type": "CE"
-  },
-  {
-    "security_id": "46847",
-    "strike": 17750,
-    "type": "PE"
-  },
-  {
-    "security_id": "46846",
-    "strike": 17750,
-    "type": "CE"
-  },
-  {
-    "security_id": "46855",
-    "strike": 17800,
-    "type": "PE"
-  },
-  {
-    "security_id": "46848",
-    "strike": 17800,
-    "type": "CE"
-  },
-  {
-    "security_id": "46895",
-    "strike": 17850,
-    "type": "PE"
-  },
-  {
-    "security_id": "46857",
-    "strike": 17850,
-    "type": "CE"
-  },
-  {
-    "security_id": "46897",
-    "strike": 17900,
-    "type": "PE"
-  },
-  {
-    "security_id": "46896",
-    "strike": 17900,
-    "type": "CE"
-  },
-  {
-    "security_id": "46899",
-    "strike": 17950,
-    "type": "PE"
-  },
-  {
-    "security_id": "46898",
-    "strike": 17950,
-    "type": "CE"
-  },
-  {
-    "security_id": "46901",
-    "strike": 18000,
-    "type": "PE"
-  },
-  {
-    "security_id": "46900",
-    "strike": 18000,
-    "type": "CE"
-  },
-  {
-    "security_id": "46907",
-    "strike": 18050,
-    "type": "PE"
-  },
-  {
-    "security_id": "46902",
-    "strike": 18050,
-    "type": "CE"
-  },
-  {
-    "security_id": "46909",
-    "strike": 18100,
-    "type": "PE"
-  },
-  {
-    "security_id": "46908",
-    "strike": 18100,
-    "type": "CE"
-  },
-  {
-    "security_id": "46911",
-    "strike": 18150,
-    "type": "PE"
-  },
-  {
-    "security_id": "46910",
-    "strike": 18150,
-    "type": "CE"
-  },
-  {
-    "security_id": "46913",
-    "strike": 18200,
-    "type": "PE"
-  },
-  {
-    "security_id": "46912",
-    "strike": 18200,
-    "type": "CE"
-  },
-  {
-    "security_id": "46915",
-    "strike": 18250,
-    "type": "PE"
-  },
-  {
-    "security_id": "46914",
-    "strike": 18250,
-    "type": "CE"
-  },
-  {
-    "security_id": "46917",
-    "strike": 18300,
-    "type": "PE"
-  },
-  {
-    "security_id": "46916",
-    "strike": 18300,
-    "type": "CE"
-  },
-  {
-    "security_id": "46919",
-    "strike": 18350,
-    "type": "PE"
-  },
-  {
-    "security_id": "46918",
-    "strike": 18350,
-    "type": "CE"
-  },
-  {
-    "security_id": "46921",
-    "strike": 18400,
-    "type": "PE"
-  },
-  {
-    "security_id": "46920",
-    "strike": 18400,
-    "type": "CE"
-  },
-  {
-    "security_id": "46923",
-    "strike": 18450,
-    "type": "PE"
-  },
-  {
-    "security_id": "46922",
-    "strike": 18450,
-    "type": "CE"
-  },
-  {
-    "security_id": "46925",
-    "strike": 18500,
-    "type": "PE"
-  },
-  {
-    "security_id": "46924",
-    "strike": 18500,
-    "type": "CE"
-  },
-  {
-    "security_id": "46927",
+    "security_id": "42320",
     "strike": 18550,
     "type": "PE"
   },
   {
-    "security_id": "46926",
+    "security_id": "42319",
     "strike": 18550,
     "type": "CE"
   },
   {
-    "security_id": "46929",
+    "security_id": "42322",
     "strike": 18600,
     "type": "PE"
   },
   {
-    "security_id": "46928",
+    "security_id": "42321",
     "strike": 18600,
     "type": "CE"
   },
   {
-    "security_id": "46931",
+    "security_id": "42324",
     "strike": 18650,
     "type": "PE"
   },
   {
-    "security_id": "46930",
+    "security_id": "42323",
     "strike": 18650,
     "type": "CE"
   },
   {
-    "security_id": "46933",
+    "security_id": "42326",
     "strike": 18700,
     "type": "PE"
   },
   {
-    "security_id": "46932",
+    "security_id": "42325",
     "strike": 18700,
     "type": "CE"
   },
   {
-    "security_id": "46935",
+    "security_id": "42328",
     "strike": 18750,
     "type": "PE"
   },
   {
-    "security_id": "46934",
+    "security_id": "42327",
     "strike": 18750,
     "type": "CE"
   },
   {
-    "security_id": "46937",
+    "security_id": "42330",
     "strike": 18800,
     "type": "PE"
   },
   {
-    "security_id": "46936",
+    "security_id": "42329",
     "strike": 18800,
     "type": "CE"
   },
   {
-    "security_id": "46939",
+    "security_id": "42332",
     "strike": 18850,
     "type": "PE"
   },
   {
-    "security_id": "46938",
+    "security_id": "42331",
     "strike": 18850,
     "type": "CE"
   },
   {
-    "security_id": "47091",
+    "security_id": "42336",
     "strike": 18900,
     "type": "PE"
   },
   {
-    "security_id": "46940",
+    "security_id": "42333",
     "strike": 18900,
     "type": "CE"
   },
   {
-    "security_id": "47134",
+    "security_id": "42344",
     "strike": 18950,
     "type": "PE"
   },
   {
-    "security_id": "47092",
+    "security_id": "42337",
     "strike": 18950,
     "type": "CE"
   },
   {
-    "security_id": "47145",
+    "security_id": "42350",
     "strike": 19000,
     "type": "PE"
   },
   {
-    "security_id": "47135",
+    "security_id": "42345",
     "strike": 19000,
     "type": "CE"
   },
   {
-    "security_id": "47147",
+    "security_id": "42352",
     "strike": 19050,
     "type": "PE"
   },
   {
-    "security_id": "47146",
+    "security_id": "42351",
     "strike": 19050,
     "type": "CE"
   },
   {
-    "security_id": "47150",
+    "security_id": "42354",
     "strike": 19100,
     "type": "PE"
   },
   {
-    "security_id": "47148",
+    "security_id": "42353",
     "strike": 19100,
     "type": "CE"
   },
   {
-    "security_id": "47163",
+    "security_id": "42356",
     "strike": 19150,
     "type": "PE"
   },
   {
-    "security_id": "47151",
+    "security_id": "42355",
     "strike": 19150,
     "type": "CE"
   },
   {
-    "security_id": "47201",
+    "security_id": "42358",
     "strike": 19200,
     "type": "PE"
   },
   {
-    "security_id": "47165",
+    "security_id": "42357",
     "strike": 19200,
     "type": "CE"
   },
   {
-    "security_id": "47215",
+    "security_id": "42360",
     "strike": 19250,
     "type": "PE"
   },
   {
-    "security_id": "47211",
+    "security_id": "42359",
     "strike": 19250,
     "type": "CE"
   },
   {
-    "security_id": "47222",
+    "security_id": "42362",
     "strike": 19300,
     "type": "PE"
   },
   {
-    "security_id": "47216",
+    "security_id": "42361",
     "strike": 19300,
     "type": "CE"
   },
   {
-    "security_id": "47226",
+    "security_id": "42366",
     "strike": 19350,
     "type": "PE"
   },
   {
-    "security_id": "47223",
+    "security_id": "42363",
     "strike": 19350,
     "type": "CE"
   },
   {
-    "security_id": "47230",
+    "security_id": "42368",
     "strike": 19400,
     "type": "PE"
   },
   {
-    "security_id": "47227",
+    "security_id": "42367",
     "strike": 19400,
     "type": "CE"
   },
   {
-    "security_id": "47246",
+    "security_id": "42370",
     "strike": 19450,
     "type": "PE"
   },
   {
-    "security_id": "47237",
+    "security_id": "42369",
     "strike": 19450,
     "type": "CE"
   },
   {
-    "security_id": "47248",
+    "security_id": "42374",
     "strike": 19500,
     "type": "PE"
   },
   {
-    "security_id": "47247",
+    "security_id": "42371",
     "strike": 19500,
     "type": "CE"
   },
   {
-    "security_id": "47251",
+    "security_id": "42376",
     "strike": 19550,
     "type": "PE"
   },
   {
-    "security_id": "47249",
+    "security_id": "42375",
     "strike": 19550,
     "type": "CE"
   },
   {
-    "security_id": "47253",
+    "security_id": "42378",
     "strike": 19600,
     "type": "PE"
   },
   {
-    "security_id": "47252",
+    "security_id": "42377",
     "strike": 19600,
     "type": "CE"
   },
   {
-    "security_id": "47255",
+    "security_id": "42380",
     "strike": 19650,
     "type": "PE"
   },
   {
-    "security_id": "47254",
+    "security_id": "42379",
     "strike": 19650,
     "type": "CE"
   },
   {
-    "security_id": "47257",
+    "security_id": "42382",
     "strike": 19700,
     "type": "PE"
   },
   {
-    "security_id": "47256",
+    "security_id": "42381",
     "strike": 19700,
     "type": "CE"
   },
   {
-    "security_id": "47261",
+    "security_id": "42384",
     "strike": 19750,
     "type": "PE"
   },
   {
-    "security_id": "47258",
+    "security_id": "42383",
     "strike": 19750,
     "type": "CE"
   },
   {
-    "security_id": "47263",
+    "security_id": "42386",
     "strike": 19800,
     "type": "PE"
   },
   {
-    "security_id": "47262",
+    "security_id": "42385",
     "strike": 19800,
     "type": "CE"
   },
   {
-    "security_id": "47265",
+    "security_id": "42392",
     "strike": 19850,
     "type": "PE"
   },
   {
-    "security_id": "47264",
+    "security_id": "42387",
     "strike": 19850,
     "type": "CE"
   },
   {
-    "security_id": "47277",
+    "security_id": "42394",
     "strike": 19900,
     "type": "PE"
   },
   {
-    "security_id": "47266",
+    "security_id": "42393",
     "strike": 19900,
     "type": "CE"
   },
   {
-    "security_id": "47279",
+    "security_id": "42396",
     "strike": 19950,
     "type": "PE"
   },
   {
-    "security_id": "47278",
+    "security_id": "42395",
     "strike": 19950,
     "type": "CE"
   },
   {
-    "security_id": "47281",
+    "security_id": "42398",
     "strike": 20000,
     "type": "PE"
   },
   {
-    "security_id": "47280",
+    "security_id": "42397",
     "strike": 20000,
     "type": "CE"
   },
   {
-    "security_id": "47287",
+    "security_id": "42402",
     "strike": 20050,
     "type": "PE"
   },
   {
-    "security_id": "47282",
+    "security_id": "42401",
     "strike": 20050,
     "type": "CE"
   },
   {
-    "security_id": "47289",
+    "security_id": "42412",
     "strike": 20100,
     "type": "PE"
   },
   {
-    "security_id": "47288",
+    "security_id": "42405",
     "strike": 20100,
     "type": "CE"
   },
   {
-    "security_id": "47297",
+    "security_id": "42414",
     "strike": 20150,
     "type": "PE"
   },
   {
-    "security_id": "47290",
+    "security_id": "42413",
     "strike": 20150,
     "type": "CE"
   },
   {
-    "security_id": "47299",
+    "security_id": "42416",
     "strike": 20200,
     "type": "PE"
   },
   {
-    "security_id": "47298",
+    "security_id": "42415",
     "strike": 20200,
     "type": "CE"
   },
   {
-    "security_id": "47301",
+    "security_id": "42429",
     "strike": 20250,
     "type": "PE"
   },
   {
-    "security_id": "47300",
+    "security_id": "42417",
     "strike": 20250,
     "type": "CE"
   },
   {
-    "security_id": "47309",
+    "security_id": "42431",
     "strike": 20300,
     "type": "PE"
   },
   {
-    "security_id": "47302",
+    "security_id": "42430",
     "strike": 20300,
     "type": "CE"
   },
   {
-    "security_id": "47317",
+    "security_id": "42437",
     "strike": 20350,
     "type": "PE"
   },
   {
-    "security_id": "47310",
+    "security_id": "42432",
     "strike": 20350,
     "type": "CE"
   },
   {
-    "security_id": "47319",
+    "security_id": "42439",
     "strike": 20400,
     "type": "PE"
   },
   {
-    "security_id": "47318",
+    "security_id": "42438",
     "strike": 20400,
     "type": "CE"
   },
   {
-    "security_id": "47327",
+    "security_id": "42441",
     "strike": 20450,
     "type": "PE"
   },
   {
-    "security_id": "47320",
+    "security_id": "42440",
     "strike": 20450,
     "type": "CE"
   },
   {
-    "security_id": "47333",
+    "security_id": "42454",
     "strike": 20500,
     "type": "PE"
   },
   {
-    "security_id": "47328",
+    "security_id": "42449",
     "strike": 20500,
     "type": "CE"
   },
   {
-    "security_id": "47339",
+    "security_id": "42457",
     "strike": 20550,
     "type": "PE"
   },
   {
-    "security_id": "47334",
+    "security_id": "42456",
     "strike": 20550,
     "type": "CE"
   },
   {
-    "security_id": "47341",
+    "security_id": "42459",
     "strike": 20600,
     "type": "PE"
   },
   {
-    "security_id": "47340",
+    "security_id": "42458",
     "strike": 20600,
     "type": "CE"
   },
   {
-    "security_id": "47349",
+    "security_id": "42463",
     "strike": 20650,
     "type": "PE"
   },
   {
-    "security_id": "47343",
+    "security_id": "42462",
     "strike": 20650,
     "type": "CE"
   },
   {
-    "security_id": "47351",
+    "security_id": "42465",
     "strike": 20700,
     "type": "PE"
   },
   {
-    "security_id": "47350",
+    "security_id": "42464",
     "strike": 20700,
     "type": "CE"
   },
   {
-    "security_id": "47353",
+    "security_id": "42468",
     "strike": 20750,
     "type": "PE"
   },
   {
-    "security_id": "47352",
+    "security_id": "42467",
     "strike": 20750,
     "type": "CE"
   },
   {
-    "security_id": "47355",
+    "security_id": "42470",
     "strike": 20800,
     "type": "PE"
   },
   {
-    "security_id": "47354",
+    "security_id": "42469",
     "strike": 20800,
     "type": "CE"
   },
   {
-    "security_id": "47361",
+    "security_id": "42472",
     "strike": 20850,
     "type": "PE"
   },
   {
-    "security_id": "47357",
+    "security_id": "42471",
     "strike": 20850,
     "type": "CE"
   },
   {
-    "security_id": "47365",
+    "security_id": "42474",
     "strike": 20900,
     "type": "PE"
   },
   {
-    "security_id": "47362",
+    "security_id": "42473",
     "strike": 20900,
     "type": "CE"
   },
   {
-    "security_id": "47367",
+    "security_id": "42478",
     "strike": 20950,
     "type": "PE"
   },
   {
-    "security_id": "47366",
+    "security_id": "42475",
     "strike": 20950,
     "type": "CE"
   },
   {
-    "security_id": "47369",
+    "security_id": "42482",
     "strike": 21000,
     "type": "PE"
   },
   {
-    "security_id": "47368",
+    "security_id": "42479",
     "strike": 21000,
     "type": "CE"
   },
   {
-    "security_id": "47376",
+    "security_id": "42485",
     "strike": 21050,
     "type": "PE"
   },
   {
-    "security_id": "47370",
+    "security_id": "42484",
     "strike": 21050,
     "type": "CE"
   },
   {
-    "security_id": "47379",
+    "security_id": "42487",
     "strike": 21100,
     "type": "PE"
   },
   {
-    "security_id": "47377",
+    "security_id": "42486",
     "strike": 21100,
     "type": "CE"
   },
   {
-    "security_id": "47385",
+    "security_id": "42489",
     "strike": 21150,
     "type": "PE"
   },
   {
-    "security_id": "47380",
+    "security_id": "42488",
     "strike": 21150,
     "type": "CE"
   },
   {
-    "security_id": "47389",
+    "security_id": "42493",
     "strike": 21200,
     "type": "PE"
   },
   {
-    "security_id": "47386",
+    "security_id": "42490",
     "strike": 21200,
     "type": "CE"
   },
   {
-    "security_id": "47395",
+    "security_id": "42495",
     "strike": 21250,
     "type": "PE"
   },
   {
-    "security_id": "47392",
+    "security_id": "42494",
     "strike": 21250,
     "type": "CE"
   },
   {
-    "security_id": "47397",
+    "security_id": "42497",
     "strike": 21300,
     "type": "PE"
   },
   {
-    "security_id": "47396",
+    "security_id": "42496",
     "strike": 21300,
     "type": "CE"
   },
   {
-    "security_id": "47403",
+    "security_id": "42499",
     "strike": 21350,
     "type": "PE"
   },
   {
-    "security_id": "47402",
+    "security_id": "42498",
     "strike": 21350,
     "type": "CE"
   },
   {
-    "security_id": "47415",
+    "security_id": "42501",
     "strike": 21400,
     "type": "PE"
   },
   {
-    "security_id": "47404",
+    "security_id": "42500",
     "strike": 21400,
     "type": "CE"
   },
   {
-    "security_id": "47421",
+    "security_id": "42503",
     "strike": 21450,
     "type": "PE"
   },
   {
-    "security_id": "47420",
+    "security_id": "42502",
     "strike": 21450,
     "type": "CE"
   },
   {
-    "security_id": "47423",
+    "security_id": "42505",
     "strike": 21500,
     "type": "PE"
   },
   {
-    "security_id": "47422",
+    "security_id": "42504",
     "strike": 21500,
     "type": "CE"
   },
   {
-    "security_id": "47430",
+    "security_id": "42507",
     "strike": 21550,
     "type": "PE"
   },
   {
-    "security_id": "47424",
+    "security_id": "42506",
     "strike": 21550,
     "type": "CE"
   },
   {
-    "security_id": "47435",
+    "security_id": "42509",
     "strike": 21600,
     "type": "PE"
   },
   {
-    "security_id": "47431",
+    "security_id": "42508",
     "strike": 21600,
     "type": "CE"
   },
   {
-    "security_id": "47437",
+    "security_id": "42511",
     "strike": 21650,
     "type": "PE"
   },
   {
-    "security_id": "47436",
+    "security_id": "42510",
     "strike": 21650,
     "type": "CE"
   },
   {
-    "security_id": "47441",
+    "security_id": "42513",
     "strike": 21700,
     "type": "PE"
   },
   {
-    "security_id": "47438",
+    "security_id": "42512",
     "strike": 21700,
     "type": "CE"
   },
   {
-    "security_id": "47443",
+    "security_id": "42515",
     "strike": 21750,
     "type": "PE"
   },
   {
-    "security_id": "47442",
+    "security_id": "42514",
     "strike": 21750,
     "type": "CE"
   },
   {
-    "security_id": "47445",
+    "security_id": "42517",
     "strike": 21800,
     "type": "PE"
   },
   {
-    "security_id": "47444",
+    "security_id": "42516",
     "strike": 21800,
     "type": "CE"
   },
   {
-    "security_id": "47449",
+    "security_id": "42523",
     "strike": 21850,
     "type": "PE"
   },
   {
-    "security_id": "47446",
+    "security_id": "42521",
     "strike": 21850,
     "type": "CE"
   },
   {
-    "security_id": "47451",
+    "security_id": "42529",
     "strike": 21900,
     "type": "PE"
   },
   {
-    "security_id": "47450",
+    "security_id": "42524",
     "strike": 21900,
     "type": "CE"
   },
   {
-    "security_id": "47453",
+    "security_id": "42531",
     "strike": 21950,
     "type": "PE"
   },
   {
-    "security_id": "47452",
+    "security_id": "42530",
     "strike": 21950,
     "type": "CE"
   },
   {
-    "security_id": "47457",
+    "security_id": "42533",
     "strike": 22000,
     "type": "PE"
   },
   {
-    "security_id": "47454",
+    "security_id": "42532",
     "strike": 22000,
     "type": "CE"
   },
   {
-    "security_id": "47463",
+    "security_id": "42536",
     "strike": 22050,
     "type": "PE"
   },
   {
-    "security_id": "47458",
+    "security_id": "42534",
     "strike": 22050,
     "type": "CE"
   },
   {
-    "security_id": "47465",
+    "security_id": "42543",
     "strike": 22100,
     "type": "PE"
   },
   {
-    "security_id": "47464",
+    "security_id": "42537",
     "strike": 22100,
     "type": "CE"
   },
   {
-    "security_id": "47472",
+    "security_id": "42545",
     "strike": 22150,
     "type": "PE"
   },
   {
-    "security_id": "47467",
+    "security_id": "42544",
     "strike": 22150,
     "type": "CE"
   },
   {
-    "security_id": "47474",
+    "security_id": "42547",
     "strike": 22200,
     "type": "PE"
   },
   {
-    "security_id": "47473",
+    "security_id": "42546",
     "strike": 22200,
     "type": "CE"
   },
   {
-    "security_id": "47478",
+    "security_id": "42549",
     "strike": 22250,
     "type": "PE"
   },
   {
-    "security_id": "47475",
+    "security_id": "42548",
     "strike": 22250,
     "type": "CE"
   },
   {
-    "security_id": "47480",
+    "security_id": "42551",
     "strike": 22300,
     "type": "PE"
   },
   {
-    "security_id": "47479",
+    "security_id": "42550",
     "strike": 22300,
     "type": "CE"
   },
   {
-    "security_id": "47484",
+    "security_id": "42553",
     "strike": 22350,
     "type": "PE"
   },
   {
-    "security_id": "47481",
+    "security_id": "42552",
     "strike": 22350,
     "type": "CE"
   },
   {
-    "security_id": "47486",
+    "security_id": "42555",
     "strike": 22400,
     "type": "PE"
   },
   {
-    "security_id": "47485",
+    "security_id": "42554",
     "strike": 22400,
     "type": "CE"
   },
   {
-    "security_id": "47490",
+    "security_id": "42557",
     "strike": 22450,
     "type": "PE"
   },
   {
-    "security_id": "47487",
+    "security_id": "42556",
     "strike": 22450,
     "type": "CE"
   },
   {
-    "security_id": "47494",
+    "security_id": "42567",
     "strike": 22500,
     "type": "PE"
   },
   {
-    "security_id": "47491",
+    "security_id": "42558",
     "strike": 22500,
     "type": "CE"
   },
   {
-    "security_id": "47496",
+    "security_id": "42569",
     "strike": 22550,
     "type": "PE"
   },
   {
-    "security_id": "47495",
+    "security_id": "42568",
     "strike": 22550,
     "type": "CE"
   },
   {
-    "security_id": "47500",
+    "security_id": "42571",
     "strike": 22600,
     "type": "PE"
   },
   {
-    "security_id": "47497",
+    "security_id": "42570",
     "strike": 22600,
     "type": "CE"
   },
   {
-    "security_id": "47502",
+    "security_id": "42573",
     "strike": 22650,
     "type": "PE"
   },
   {
-    "security_id": "47501",
+    "security_id": "42572",
     "strike": 22650,
     "type": "CE"
   },
   {
-    "security_id": "47504",
+    "security_id": "42575",
     "strike": 22700,
     "type": "PE"
   },
   {
-    "security_id": "47503",
+    "security_id": "42574",
     "strike": 22700,
     "type": "CE"
   },
   {
-    "security_id": "47510",
+    "security_id": "42577",
     "strike": 22750,
     "type": "PE"
   },
   {
-    "security_id": "47505",
+    "security_id": "42576",
     "strike": 22750,
     "type": "CE"
   },
   {
-    "security_id": "47512",
+    "security_id": "42583",
     "strike": 22800,
     "type": "PE"
   },
   {
-    "security_id": "47511",
+    "security_id": "42578",
     "strike": 22800,
     "type": "CE"
   },
   {
-    "security_id": "47514",
+    "security_id": "42585",
     "strike": 22850,
     "type": "PE"
   },
   {
-    "security_id": "47513",
+    "security_id": "42584",
     "strike": 22850,
     "type": "CE"
   },
   {
-    "security_id": "47516",
+    "security_id": "42592",
     "strike": 22900,
     "type": "PE"
   },
   {
-    "security_id": "47515",
+    "security_id": "42586",
     "strike": 22900,
     "type": "CE"
   },
   {
-    "security_id": "47518",
+    "security_id": "42595",
     "strike": 22950,
     "type": "PE"
   },
   {
-    "security_id": "47517",
+    "security_id": "42593",
     "strike": 22950,
     "type": "CE"
   },
   {
-    "security_id": "47524",
+    "security_id": "42597",
     "strike": 23000,
     "type": "PE"
   },
   {
-    "security_id": "47519",
+    "security_id": "42596",
     "strike": 23000,
     "type": "CE"
   },
   {
-    "security_id": "47528",
+    "security_id": "42599",
     "strike": 23050,
     "type": "PE"
   },
   {
-    "security_id": "47526",
+    "security_id": "42598",
     "strike": 23050,
     "type": "CE"
   },
   {
-    "security_id": "47535",
+    "security_id": "42601",
     "strike": 23100,
     "type": "PE"
   },
   {
-    "security_id": "47529",
+    "security_id": "42600",
     "strike": 23100,
     "type": "CE"
   },
   {
-    "security_id": "47538",
+    "security_id": "42603",
     "strike": 23150,
     "type": "PE"
   },
   {
-    "security_id": "47536",
+    "security_id": "42602",
     "strike": 23150,
     "type": "CE"
   },
   {
-    "security_id": "47540",
+    "security_id": "42609",
     "strike": 23200,
     "type": "PE"
   },
   {
-    "security_id": "47539",
+    "security_id": "42604",
     "strike": 23200,
     "type": "CE"
   },
   {
-    "security_id": "47542",
+    "security_id": "42619",
     "strike": 23250,
     "type": "PE"
   },
   {
-    "security_id": "47541",
+    "security_id": "42610",
     "strike": 23250,
     "type": "CE"
   },
   {
-    "security_id": "47544",
+    "security_id": "42621",
     "strike": 23300,
     "type": "PE"
   },
   {
-    "security_id": "47543",
+    "security_id": "42620",
     "strike": 23300,
     "type": "CE"
   },
   {
-    "security_id": "47546",
+    "security_id": "42625",
     "strike": 23350,
     "type": "PE"
   },
   {
-    "security_id": "47545",
+    "security_id": "42624",
     "strike": 23350,
     "type": "CE"
   },
   {
-    "security_id": "47548",
+    "security_id": "42627",
     "strike": 23400,
     "type": "PE"
   },
   {
-    "security_id": "47547",
+    "security_id": "42626",
     "strike": 23400,
     "type": "CE"
   },
   {
-    "security_id": "47564",
+    "security_id": "42629",
     "strike": 23450,
     "type": "PE"
   },
   {
-    "security_id": "47549",
+    "security_id": "42628",
     "strike": 23450,
     "type": "CE"
   },
   {
-    "security_id": "47566",
+    "security_id": "42631",
     "strike": 23500,
     "type": "PE"
   },
   {
-    "security_id": "47565",
+    "security_id": "42630",
     "strike": 23500,
     "type": "CE"
   },
   {
-    "security_id": "47568",
+    "security_id": "42635",
     "strike": 23550,
     "type": "PE"
   },
   {
-    "security_id": "47567",
+    "security_id": "42634",
     "strike": 23550,
     "type": "CE"
   },
   {
-    "security_id": "47574",
+    "security_id": "42637",
     "strike": 23600,
     "type": "PE"
   },
   {
-    "security_id": "47569",
+    "security_id": "42636",
     "strike": 23600,
     "type": "CE"
   },
   {
-    "security_id": "47576",
+    "security_id": "42639",
     "strike": 23650,
     "type": "PE"
   },
   {
-    "security_id": "47575",
+    "security_id": "42638",
     "strike": 23650,
     "type": "CE"
   },
   {
-    "security_id": "47582",
+    "security_id": "42641",
     "strike": 23700,
     "type": "PE"
   },
   {
-    "security_id": "47577",
+    "security_id": "42640",
     "strike": 23700,
     "type": "CE"
   },
   {
-    "security_id": "47584",
+    "security_id": "42645",
     "strike": 23750,
     "type": "PE"
   },
   {
-    "security_id": "47583",
+    "security_id": "42644",
     "strike": 23750,
     "type": "CE"
   },
   {
-    "security_id": "47588",
+    "security_id": "42649",
     "strike": 23800,
     "type": "PE"
   },
   {
-    "security_id": "47587",
+    "security_id": "42648",
     "strike": 23800,
     "type": "CE"
   },
   {
-    "security_id": "47594",
+    "security_id": "42651",
     "strike": 23850,
     "type": "PE"
   },
   {
-    "security_id": "47589",
+    "security_id": "42650",
     "strike": 23850,
     "type": "CE"
   },
   {
-    "security_id": "47598",
+    "security_id": "42653",
     "strike": 23900,
     "type": "PE"
   },
   {
-    "security_id": "47595",
+    "security_id": "42652",
     "strike": 23900,
     "type": "CE"
   },
   {
-    "security_id": "47600",
+    "security_id": "42655",
     "strike": 23950,
     "type": "PE"
   },
   {
-    "security_id": "47599",
+    "security_id": "42654",
     "strike": 23950,
     "type": "CE"
   },
   {
-    "security_id": "47602",
+    "security_id": "42657",
     "strike": 24000,
     "type": "PE"
   },
   {
-    "security_id": "47601",
+    "security_id": "42656",
     "strike": 24000,
     "type": "CE"
   },
   {
-    "security_id": "47610",
+    "security_id": "42659",
     "strike": 24050,
     "type": "PE"
   },
   {
-    "security_id": "47603",
+    "security_id": "42658",
     "strike": 24050,
     "type": "CE"
   },
   {
-    "security_id": "47614",
+    "security_id": "42663",
     "strike": 24100,
     "type": "PE"
   },
   {
-    "security_id": "47611",
+    "security_id": "42662",
     "strike": 24100,
     "type": "CE"
   },
   {
-    "security_id": "47616",
+    "security_id": "42665",
     "strike": 24150,
     "type": "PE"
   },
   {
-    "security_id": "47615",
+    "security_id": "42664",
     "strike": 24150,
     "type": "CE"
   },
   {
-    "security_id": "47624",
+    "security_id": "42667",
     "strike": 24200,
     "type": "PE"
   },
   {
-    "security_id": "47621",
+    "security_id": "42666",
     "strike": 24200,
     "type": "CE"
   },
   {
-    "security_id": "47630",
+    "security_id": "42673",
     "strike": 24250,
     "type": "PE"
   },
   {
-    "security_id": "47625",
+    "security_id": "42672",
     "strike": 24250,
     "type": "CE"
   },
   {
-    "security_id": "47632",
+    "security_id": "42680",
     "strike": 24300,
     "type": "PE"
   },
   {
-    "security_id": "47631",
+    "security_id": "42678",
     "strike": 24300,
     "type": "CE"
   },
   {
-    "security_id": "47634",
+    "security_id": "42682",
     "strike": 24350,
     "type": "PE"
   },
   {
-    "security_id": "47633",
+    "security_id": "42681",
     "strike": 24350,
     "type": "CE"
   },
   {
-    "security_id": "47636",
+    "security_id": "42684",
     "strike": 24400,
     "type": "PE"
   },
   {
-    "security_id": "47635",
+    "security_id": "42683",
     "strike": 24400,
     "type": "CE"
   },
   {
-    "security_id": "47640",
+    "security_id": "42687",
     "strike": 24450,
     "type": "PE"
   },
   {
-    "security_id": "47637",
+    "security_id": "42686",
     "strike": 24450,
     "type": "CE"
   },
   {
-    "security_id": "47664",
+    "security_id": "42689",
     "strike": 24500,
     "type": "PE"
   },
   {
-    "security_id": "47641",
+    "security_id": "42688",
     "strike": 24500,
     "type": "CE"
   },
   {
-    "security_id": "47668",
+    "security_id": "42691",
     "strike": 24550,
     "type": "PE"
   },
   {
-    "security_id": "47665",
+    "security_id": "42690",
     "strike": 24550,
     "type": "CE"
   },
   {
-    "security_id": "47672",
+    "security_id": "42693",
     "strike": 24600,
     "type": "PE"
   },
   {
-    "security_id": "47669",
+    "security_id": "42692",
     "strike": 24600,
     "type": "CE"
   },
   {
-    "security_id": "47674",
+    "security_id": "42696",
     "strike": 24650,
     "type": "PE"
   },
   {
-    "security_id": "47673",
+    "security_id": "42694",
     "strike": 24650,
     "type": "CE"
   },
   {
-    "security_id": "47696",
+    "security_id": "42701",
     "strike": 24700,
     "type": "PE"
   },
   {
-    "security_id": "47675",
+    "security_id": "42700",
     "strike": 24700,
     "type": "CE"
   },
   {
-    "security_id": "47712",
+    "security_id": "42703",
     "strike": 24750,
     "type": "PE"
   },
   {
-    "security_id": "47697",
+    "security_id": "42702",
     "strike": 24750,
     "type": "CE"
   },
   {
-    "security_id": "47720",
+    "security_id": "42705",
     "strike": 24800,
     "type": "PE"
   },
   {
-    "security_id": "47713",
+    "security_id": "42704",
     "strike": 24800,
     "type": "CE"
   },
   {
-    "security_id": "47726",
+    "security_id": "42709",
     "strike": 24850,
     "type": "PE"
   },
   {
-    "security_id": "47721",
+    "security_id": "42708",
     "strike": 24850,
     "type": "CE"
   },
   {
-    "security_id": "47744",
+    "security_id": "42711",
     "strike": 24900,
     "type": "PE"
   },
   {
-    "security_id": "47727",
+    "security_id": "42710",
     "strike": 24900,
     "type": "CE"
   },
   {
-    "security_id": "47766",
+    "security_id": "42713",
     "strike": 24950,
     "type": "PE"
   },
   {
-    "security_id": "47745",
+    "security_id": "42712",
     "strike": 24950,
     "type": "CE"
   },
   {
-    "security_id": "47768",
+    "security_id": "42715",
     "strike": 25000,
     "type": "PE"
   },
   {
-    "security_id": "47767",
+    "security_id": "42714",
     "strike": 25000,
     "type": "CE"
   },
   {
-    "security_id": "47777",
+    "security_id": "42717",
     "strike": 25050,
     "type": "PE"
   },
   {
-    "security_id": "47769",
+    "security_id": "42716",
     "strike": 25050,
     "type": "CE"
   },
   {
-    "security_id": "47779",
+    "security_id": "42719",
     "strike": 25100,
     "type": "PE"
   },
   {
-    "security_id": "47778",
+    "security_id": "42718",
     "strike": 25100,
     "type": "CE"
   },
   {
-    "security_id": "47781",
+    "security_id": "42721",
     "strike": 25150,
     "type": "PE"
   },
   {
-    "security_id": "47780",
+    "security_id": "42720",
     "strike": 25150,
     "type": "CE"
   },
   {
-    "security_id": "47783",
+    "security_id": "42723",
     "strike": 25200,
     "type": "PE"
   },
   {
-    "security_id": "47782",
+    "security_id": "42722",
     "strike": 25200,
     "type": "CE"
   },
   {
-    "security_id": "47798",
+    "security_id": "42725",
     "strike": 25250,
     "type": "PE"
   },
   {
-    "security_id": "47784",
+    "security_id": "42724",
     "strike": 25250,
     "type": "CE"
   },
   {
-    "security_id": "47803",
+    "security_id": "42727",
     "strike": 25300,
     "type": "PE"
   },
   {
-    "security_id": "47799",
+    "security_id": "42726",
     "strike": 25300,
     "type": "CE"
   },
   {
-    "security_id": "47805",
+    "security_id": "42729",
     "strike": 25350,
     "type": "PE"
   },
   {
-    "security_id": "47804",
+    "security_id": "42728",
     "strike": 25350,
     "type": "CE"
   },
   {
-    "security_id": "47807",
+    "security_id": "42732",
     "strike": 25400,
     "type": "PE"
   },
   {
-    "security_id": "47806",
+    "security_id": "42730",
     "strike": 25400,
     "type": "CE"
   },
   {
-    "security_id": "47809",
+    "security_id": "42734",
     "strike": 25450,
     "type": "PE"
   },
   {
-    "security_id": "47808",
+    "security_id": "42733",
     "strike": 25450,
     "type": "CE"
   },
   {
-    "security_id": "47811",
+    "security_id": "42742",
     "strike": 25500,
     "type": "PE"
   },
   {
-    "security_id": "47810",
+    "security_id": "42735",
     "strike": 25500,
     "type": "CE"
   },
   {
-    "security_id": "47813",
+    "security_id": "42744",
     "strike": 25550,
     "type": "PE"
   },
   {
-    "security_id": "47812",
+    "security_id": "42743",
     "strike": 25550,
     "type": "CE"
   },
   {
-    "security_id": "47820",
+    "security_id": "42746",
     "strike": 25600,
     "type": "PE"
   },
   {
-    "security_id": "47814",
+    "security_id": "42745",
     "strike": 25600,
     "type": "CE"
   },
   {
-    "security_id": "47834",
+    "security_id": "42749",
     "strike": 25650,
     "type": "PE"
   },
   {
-    "security_id": "47821",
+    "security_id": "42747",
     "strike": 25650,
     "type": "CE"
   },
   {
-    "security_id": "47836",
+    "security_id": "42751",
     "strike": 25700,
     "type": "PE"
   },
   {
-    "security_id": "47835",
+    "security_id": "42750",
     "strike": 25700,
     "type": "CE"
   },
   {
-    "security_id": "47838",
+    "security_id": "42753",
     "strike": 25750,
     "type": "PE"
   },
   {
-    "security_id": "47837",
+    "security_id": "42752",
     "strike": 25750,
     "type": "CE"
   },
   {
-    "security_id": "47846",
+    "security_id": "42755",
     "strike": 25800,
     "type": "PE"
   },
   {
-    "security_id": "47839",
+    "security_id": "42754",
     "strike": 25800,
     "type": "CE"
   },
   {
-    "security_id": "47854",
+    "security_id": "42757",
     "strike": 25850,
     "type": "PE"
   },
   {
-    "security_id": "47847",
+    "security_id": "42756",
     "strike": 25850,
     "type": "CE"
   },
   {
-    "security_id": "47892",
+    "security_id": "42759",
     "strike": 25900,
     "type": "PE"
   },
   {
-    "security_id": "47855",
+    "security_id": "42758",
     "strike": 25900,
     "type": "CE"
   },
   {
-    "security_id": "47894",
+    "security_id": "42761",
     "strike": 25950,
     "type": "PE"
   },
   {
-    "security_id": "47893",
+    "security_id": "42760",
     "strike": 25950,
     "type": "CE"
   },
   {
-    "security_id": "47900",
+    "security_id": "42763",
     "strike": 26000,
     "type": "PE"
   },
   {
-    "security_id": "47895",
+    "security_id": "42762",
     "strike": 26000,
     "type": "CE"
   },
   {
-    "security_id": "47903",
+    "security_id": "42771",
     "strike": 26050,
     "type": "PE"
   },
   {
-    "security_id": "47901",
+    "security_id": "42770",
     "strike": 26050,
     "type": "CE"
   },
   {
-    "security_id": "47905",
+    "security_id": "42773",
     "strike": 26100,
     "type": "PE"
   },
   {
-    "security_id": "47904",
+    "security_id": "42772",
     "strike": 26100,
     "type": "CE"
   },
   {
-    "security_id": "47909",
+    "security_id": "42781",
     "strike": 26150,
     "type": "PE"
   },
   {
-    "security_id": "47906",
+    "security_id": "42780",
     "strike": 26150,
     "type": "CE"
   },
   {
-    "security_id": "47915",
+    "security_id": "42786",
     "strike": 26200,
     "type": "PE"
   },
   {
-    "security_id": "47910",
+    "security_id": "42785",
     "strike": 26200,
     "type": "CE"
   },
   {
-    "security_id": "47917",
+    "security_id": "42791",
     "strike": 26250,
     "type": "PE"
   },
   {
-    "security_id": "47916",
+    "security_id": "42790",
     "strike": 26250,
     "type": "CE"
   },
   {
-    "security_id": "47919",
+    "security_id": "42794",
     "strike": 26300,
     "type": "PE"
   },
   {
-    "security_id": "47918",
+    "security_id": "42793",
     "strike": 26300,
     "type": "CE"
   },
   {
-    "security_id": "47927",
+    "security_id": "42797",
     "strike": 26350,
     "type": "PE"
   },
   {
-    "security_id": "47920",
+    "security_id": "42796",
     "strike": 26350,
     "type": "CE"
   },
   {
-    "security_id": "47929",
+    "security_id": "42802",
     "strike": 26400,
     "type": "PE"
   },
   {
-    "security_id": "47928",
+    "security_id": "42798",
     "strike": 26400,
     "type": "CE"
   },
   {
-    "security_id": "47931",
+    "security_id": "42804",
     "strike": 26450,
     "type": "PE"
   },
   {
-    "security_id": "47930",
+    "security_id": "42803",
     "strike": 26450,
     "type": "CE"
   },
   {
-    "security_id": "47941",
+    "security_id": "42811",
     "strike": 26500,
     "type": "PE"
   },
   {
-    "security_id": "47932",
+    "security_id": "42805",
     "strike": 26500,
     "type": "CE"
   },
   {
-    "security_id": "47943",
+    "security_id": "42813",
     "strike": 26550,
     "type": "PE"
   },
   {
-    "security_id": "47942",
+    "security_id": "42812",
     "strike": 26550,
     "type": "CE"
   },
   {
-    "security_id": "47945",
+    "security_id": "42815",
     "strike": 26600,
     "type": "PE"
   },
   {
-    "security_id": "47944",
+    "security_id": "42814",
     "strike": 26600,
     "type": "CE"
   },
   {
-    "security_id": "47947",
+    "security_id": "42819",
     "strike": 26650,
     "type": "PE"
   },
   {
-    "security_id": "47946",
+    "security_id": "42818",
     "strike": 26650,
     "type": "CE"
   },
   {
-    "security_id": "47949",
+    "security_id": "42821",
     "strike": 26700,
     "type": "PE"
   },
   {
-    "security_id": "47948",
+    "security_id": "42820",
     "strike": 26700,
     "type": "CE"
   },
   {
-    "security_id": "47951",
+    "security_id": "42827",
     "strike": 26750,
     "type": "PE"
   },
   {
-    "security_id": "47950",
+    "security_id": "42823",
     "strike": 26750,
     "type": "CE"
   },
   {
-    "security_id": "47957",
+    "security_id": "42829",
     "strike": 26800,
     "type": "PE"
   },
   {
-    "security_id": "47952",
+    "security_id": "42828",
     "strike": 26800,
     "type": "CE"
   },
   {
-    "security_id": "47959",
+    "security_id": "42831",
     "strike": 26850,
     "type": "PE"
   },
   {
-    "security_id": "47958",
+    "security_id": "42830",
     "strike": 26850,
     "type": "CE"
   },
   {
-    "security_id": "47963",
+    "security_id": "42833",
     "strike": 26900,
     "type": "PE"
   },
   {
-    "security_id": "47960",
+    "security_id": "42832",
     "strike": 26900,
     "type": "CE"
   },
   {
-    "security_id": "47967",
+    "security_id": "42837",
     "strike": 26950,
     "type": "PE"
   },
   {
-    "security_id": "47964",
+    "security_id": "42834",
     "strike": 26950,
     "type": "CE"
   },
   {
-    "security_id": "47969",
+    "security_id": "42842",
     "strike": 27000,
     "type": "PE"
   },
   {
-    "security_id": "47968",
+    "security_id": "42841",
     "strike": 27000,
     "type": "CE"
   },
   {
-    "security_id": "47977",
+    "security_id": "42847",
     "strike": 27050,
     "type": "PE"
   },
   {
-    "security_id": "47970",
+    "security_id": "42845",
     "strike": 27050,
     "type": "CE"
   },
   {
-    "security_id": "47979",
+    "security_id": "42849",
     "strike": 27100,
     "type": "PE"
   },
   {
-    "security_id": "47978",
+    "security_id": "42848",
     "strike": 27100,
     "type": "CE"
   },
   {
-    "security_id": "47981",
+    "security_id": "42851",
     "strike": 27150,
     "type": "PE"
   },
   {
-    "security_id": "47980",
+    "security_id": "42850",
     "strike": 27150,
     "type": "CE"
   },
   {
-    "security_id": "47983",
+    "security_id": "42853",
     "strike": 27200,
     "type": "PE"
   },
   {
-    "security_id": "47982",
+    "security_id": "42852",
     "strike": 27200,
     "type": "CE"
   },
   {
-    "security_id": "47995",
+    "security_id": "42855",
     "strike": 27250,
     "type": "PE"
   },
   {
-    "security_id": "47984",
+    "security_id": "42854",
     "strike": 27250,
     "type": "CE"
   },
   {
-    "security_id": "47997",
+    "security_id": "42857",
     "strike": 27300,
     "type": "PE"
   },
   {
-    "security_id": "47996",
+    "security_id": "42856",
     "strike": 27300,
     "type": "CE"
   },
   {
-    "security_id": "47999",
+    "security_id": "42859",
     "strike": 27350,
     "type": "PE"
   },
   {
-    "security_id": "47998",
+    "security_id": "42858",
     "strike": 27350,
     "type": "CE"
   },
   {
-    "security_id": "48001",
+    "security_id": "42863",
     "strike": 27400,
     "type": "PE"
   },
   {
-    "security_id": "48000",
+    "security_id": "42862",
     "strike": 27400,
     "type": "CE"
   },
   {
-    "security_id": "48003",
+    "security_id": "42867",
     "strike": 27450,
     "type": "PE"
   },
   {
-    "security_id": "48002",
+    "security_id": "42866",
     "strike": 27450,
     "type": "CE"
   },
   {
-    "security_id": "48005",
+    "security_id": "42871",
     "strike": 27500,
     "type": "PE"
   },
   {
-    "security_id": "48004",
+    "security_id": "42870",
     "strike": 27500,
     "type": "CE"
   },
   {
-    "security_id": "48011",
+    "security_id": "42875",
     "strike": 27550,
     "type": "PE"
   },
   {
-    "security_id": "48006",
+    "security_id": "42874",
     "strike": 27550,
     "type": "CE"
   },
   {
-    "security_id": "48015",
+    "security_id": "42891",
     "strike": 27600,
     "type": "PE"
   },
   {
-    "security_id": "48012",
+    "security_id": "42890",
     "strike": 27600,
     "type": "CE"
   },
   {
-    "security_id": "48017",
+    "security_id": "42893",
     "strike": 27650,
     "type": "PE"
   },
   {
-    "security_id": "48016",
+    "security_id": "42892",
     "strike": 27650,
     "type": "CE"
   },
   {
-    "security_id": "48019",
+    "security_id": "42895",
     "strike": 27700,
     "type": "PE"
   },
   {
-    "security_id": "48018",
+    "security_id": "42894",
     "strike": 27700,
     "type": "CE"
   },
   {
-    "security_id": "48021",
+    "security_id": "42897",
     "strike": 27750,
     "type": "PE"
   },
   {
-    "security_id": "48020",
+    "security_id": "42896",
     "strike": 27750,
     "type": "CE"
   },
   {
-    "security_id": "48023",
+    "security_id": "42899",
     "strike": 27800,
     "type": "PE"
   },
   {
-    "security_id": "48022",
+    "security_id": "42898",
     "strike": 27800,
     "type": "CE"
   },
   {
-    "security_id": "48025",
+    "security_id": "42901",
     "strike": 27850,
     "type": "PE"
   },
   {
-    "security_id": "48024",
+    "security_id": "42900",
     "strike": 27850,
     "type": "CE"
   },
   {
-    "security_id": "48029",
+    "security_id": "42903",
     "strike": 27900,
     "type": "PE"
   },
   {
-    "security_id": "48026",
+    "security_id": "42902",
     "strike": 27900,
     "type": "CE"
   },
   {
-    "security_id": "48031",
+    "security_id": "42905",
     "strike": 27950,
     "type": "PE"
   },
   {
-    "security_id": "48030",
+    "security_id": "42904",
     "strike": 27950,
     "type": "CE"
   },
   {
-    "security_id": "48037",
+    "security_id": "42907",
     "strike": 28000,
     "type": "PE"
   },
   {
-    "security_id": "48032",
+    "security_id": "42906",
     "strike": 28000,
     "type": "CE"
   },
   {
-    "security_id": "48039",
+    "security_id": "42911",
     "strike": 28050,
     "type": "PE"
   },
   {
-    "security_id": "48038",
+    "security_id": "42910",
     "strike": 28050,
     "type": "CE"
   },
   {
-    "security_id": "48041",
+    "security_id": "42913",
     "strike": 28100,
     "type": "PE"
   },
   {
-    "security_id": "48040",
+    "security_id": "42912",
     "strike": 28100,
     "type": "CE"
   },
   {
-    "security_id": "48053",
+    "security_id": "42915",
     "strike": 28150,
     "type": "PE"
   },
   {
-    "security_id": "48042",
+    "security_id": "42914",
     "strike": 28150,
     "type": "CE"
   },
   {
-    "security_id": "35337",
+    "security_id": "42917",
     "strike": 28200,
     "type": "PE"
   },
   {
-    "security_id": "35336",
+    "security_id": "42916",
     "strike": 28200,
     "type": "CE"
   },
   {
-    "security_id": "38627",
+    "security_id": "42921",
     "strike": 28250,
     "type": "PE"
   },
   {
-    "security_id": "38626",
+    "security_id": "42920",
     "strike": 28250,
     "type": "CE"
   },
   {
-    "security_id": "38636",
+    "security_id": "42923",
     "strike": 28300,
     "type": "PE"
   },
   {
-    "security_id": "38635",
+    "security_id": "42922",
     "strike": 28300,
     "type": "CE"
   },
   {
-    "security_id": "40607",
+    "security_id": "42925",
     "strike": 28350,
     "type": "PE"
   },
   {
-    "security_id": "40603",
+    "security_id": "42924",
     "strike": 28350,
     "type": "CE"
   },
   {
-    "security_id": "40609",
+    "security_id": "42927",
     "strike": 28400,
     "type": "PE"
   },
   {
-    "security_id": "40608",
+    "security_id": "42926",
     "strike": 28400,
     "type": "CE"
   },
   {
-    "security_id": "40611",
+    "security_id": "42931",
     "strike": 28450,
     "type": "PE"
   },
   {
-    "security_id": "40610",
+    "security_id": "42930",
     "strike": 28450,
     "type": "CE"
   },
   {
-    "security_id": "40615",
+    "security_id": "42941",
     "strike": 28500,
     "type": "PE"
   },
   {
-    "security_id": "40612",
+    "security_id": "42940",
     "strike": 28500,
     "type": "CE"
   },
   {
-    "security_id": "40621",
+    "security_id": "42947",
     "strike": 28550,
     "type": "PE"
   },
   {
-    "security_id": "40616",
+    "security_id": "42946",
     "strike": 28550,
     "type": "CE"
   },
   {
-    "security_id": "40623",
+    "security_id": "42949",
     "strike": 28600,
     "type": "PE"
   },
   {
-    "security_id": "40622",
+    "security_id": "42948",
     "strike": 28600,
     "type": "CE"
   },
   {
-    "security_id": "40627",
+    "security_id": "42951",
     "strike": 28650,
     "type": "PE"
   },
   {
-    "security_id": "40624",
+    "security_id": "42950",
     "strike": 28650,
     "type": "CE"
   },
   {
-    "security_id": "40629",
+    "security_id": "42957",
     "strike": 28700,
     "type": "PE"
   },
   {
-    "security_id": "40628",
+    "security_id": "42956",
     "strike": 28700,
     "type": "CE"
   },
   {
-    "security_id": "42296",
+    "security_id": "42959",
     "strike": 28750,
     "type": "PE"
   },
   {
-    "security_id": "42295",
+    "security_id": "42958",
     "strike": 28750,
     "type": "CE"
   },
   {
-    "security_id": "42298",
+    "security_id": "42963",
     "strike": 28800,
     "type": "PE"
   },
   {
-    "security_id": "42297",
+    "security_id": "42962",
     "strike": 28800,
     "type": "CE"
   },
   {
-    "security_id": "42306",
+    "security_id": "42965",
     "strike": 28850,
     "type": "PE"
   },
   {
-    "security_id": "42299",
+    "security_id": "42964",
     "strike": 28850,
     "type": "CE"
   },
   {
-    "security_id": "42308",
+    "security_id": "42967",
     "strike": 28900,
     "type": "PE"
   },
   {
-    "security_id": "42307",
+    "security_id": "42966",
     "strike": 28900,
     "type": "CE"
   },
   {
-    "security_id": "42314",
+    "security_id": "42969",
     "strike": 28950,
     "type": "PE"
   },
   {
-    "security_id": "42309",
+    "security_id": "42968",
     "strike": 28950,
     "type": "CE"
   },
   {
-    "security_id": "42316",
+    "security_id": "42973",
     "strike": 29000,
     "type": "PE"
   },
   {
-    "security_id": "42315",
+    "security_id": "42972",
     "strike": 29000,
     "type": "CE"
   },
   {
-    "security_id": "42318",
+    "security_id": "42977",
     "strike": 29050,
     "type": "PE"
   },
   {
-    "security_id": "42317",
+    "security_id": "42976",
     "strike": 29050,
     "type": "CE"
   }
 ];
 
-// Get security IDs for current week (all 470 contracts)
+// Get security IDs for current week (all 422 contracts)
 export function getWeeklyOptionIds(): string[] {
   return NIFTY_WEEKLY_OPTIONS.map(opt => opt.security_id);
 }
