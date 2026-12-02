@@ -69,19 +69,27 @@ export function readManualTradeRows(roots = journalRoots()) {
       const f = join(root, day, 'manual.jsonl');
       for (const r of readJsonl(f)) {
         if (r.event !== 'TRADE') continue;
+        const rules = Array.isArray(r.rules) ? r.rules : [];
         out.push({
           source: 'manual.jsonl', date: day, entryTime: r.entryTime ?? null, exitTime: r.exitTime ?? null, side: r.view ?? null,
           strike: r.strike ? `${r.strike} ${r.optionType ?? ''}`.trim() : null, qty: r.qty ?? null, premIn: r.entryPrice ?? null, premOut: r.exitPrice ?? null,
           net: Number.isFinite(r.charges) ? Math.round((r.gross - r.charges) * 100) / 100 : null,
           gross: Number.isFinite(r.charges) ? null : r.gross ?? null,
           spotPts: r.excursion?.spotIn && r.excursion?.spotOut && r.view ? Math.round((r.view === 'LONG' ? r.excursion.spotOut - r.excursion.spotIn : r.excursion.spotIn - r.excursion.spotOut) * 10) / 10 : null,
-          setup: null, exitDriver: null, rulesKept: 0, rulesBroken: 0, brokenRules: [],
-          feelings: r.feelings ?? { before: null, worst: null, after: null }, lesson: null
+          setup: r.setup ?? null,
+          exitDriver: (String(r.exitDriver ?? '').match(/^(PLAN|GREED|FEAR|TIME)/) || [])[1] ?? null,
+          rulesKept: rules.filter(x => x.ok === true).length,
+          rulesBroken: rules.filter(x => x.ok === false).length,
+          brokenRules: rules.filter(x => x.ok === false).map(x => x.rule),
+          feelings: r.feelings ?? { before: null, worst: null, after: null }, lesson: r.lesson ?? null
         });
       }
     }
   }
-  return out;
+  // saving the same trade again updates it: the last save per day + entry time wins
+  const latest = new Map();
+  for (const t of out) latest.set(`${t.date} ${t.entryTime}`, t);
+  return [...latest.values()];
 }
 
 /** Both sources, newest first; the hand-kept journal wins on a duplicate. */

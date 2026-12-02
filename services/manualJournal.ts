@@ -160,3 +160,63 @@ export function journalRow(
     q(opts.exitDriver), `${opts.stop ? `stop ${opts.stop} · ` : 'stop ? · '}${q(opts.rulesKept)}`, q(opts.lesson)
   ].reduce<string>((row, cell) => `${row} ${cell} |`, '|');
 }
+
+// ---------------------------------------------------------------------------
+// One-form journaling: the questions a review asks, as choices.
+// ---------------------------------------------------------------------------
+
+export const SETUP_TYPES = [
+  { id: 'BOUNCE', label: 'Bounce off floor', hint: 'LONG from a put wall that held' },
+  { id: 'FADE', label: 'Fade the ceiling', hint: 'SHORT from a call wall that held' },
+  { id: 'BREAKOUT', label: 'Breakout up', hint: 'LONG through a call wall' },
+  { id: 'BREAKDOWN', label: 'Breakdown', hint: 'SHORT through a put wall' },
+  { id: 'OTHER', label: 'Other', hint: 'describe it in the note' }
+] as const;
+export type SetupType = (typeof SETUP_TYPES)[number]['id'];
+
+export const EXIT_DRIVERS = [
+  { id: 'PLAN', label: 'Target / stop hit', hint: 'the plan closed it' },
+  { id: 'PLAN + trail', label: 'Target, then trailed', hint: 'held past target, out on the first dip' },
+  { id: 'FEAR', label: 'Fear', hint: 'got out to stop the pain' },
+  { id: 'GREED', label: 'Greed / hope', hint: 'held past the plan' },
+  { id: 'TIME', label: 'Time', hint: 'nothing happened, got out' }
+] as const;
+
+/** Empty when the stop is usable; otherwise what is wrong with it. */
+export function stopProblem(view: 'LONG' | 'SHORT' | null, spotIn: number | null, stop: number | null): string {
+  if (stop === null) return 'No stop entered.';
+  if (!view || spotIn === null) return '';
+  if (view === 'LONG' && stop >= spotIn) return `A LONG's stop must be below the entry (~${Math.round(spotIn)}). Typo?`;
+  if (view === 'SHORT' && stop <= spotIn) return `A SHORT's stop must be above the entry (~${Math.round(spotIn)}). Typo?`;
+  if (Math.abs(spotIn - stop) > 120) return `Stop is ${Math.round(Math.abs(spotIn - stop))} pts away. Intended?`;
+  return '';
+}
+
+export interface RuleCheck { rule: string; ok: boolean | null; note: string }
+
+/** The rules scorecard the app can score by itself. ok: null = not a pass/fail rule (shown as ⚠). */
+export function scoreRules(trip: RoundTrip, tradeNo: number, stop: number | null, spotIn: number | null, confirmed: boolean | null): RuleCheck[] {
+  const sp = stopProblem(trip.view, spotIn, stop);
+  return [
+    { rule: '1/day', ok: tradeNo === 1, note: tradeNo === 1 ? '' : `trade #${tradeNo} today` },
+    { rule: 'stop', ok: stop !== null && !sp, note: stop === null ? 'none' : sp ? 'invalid' : String(stop) },
+    { rule: 'confirmed', ok: confirmed, note: confirmed === null ? '?' : '' },
+    { rule: 'product', ok: trip.product === 'MIS' ? true : null, note: trip.product === 'MIS' ? '' : `${trip.product} (accepted)` }
+  ];
+}
+
+export function rulesText(rules: RuleCheck[]): string {
+  return rules.map(r => `${r.rule} ${r.ok === true ? '✅' : r.ok === false ? '❌' : '⚠'}${r.note ? ` ${r.note}` : ''}`).join(' · ');
+}
+
+/** Fields still blank, in the order a review asks them. */
+export function missingFields(d: { stop: number | null; setupType: string; exitDriver: string; before: number | null; worst: number | null; after: number | null; lesson: string; charges: number | null }): string[] {
+  const out: string[] = [];
+  if (d.charges === null) out.push('charges');
+  if (d.stop === null) out.push('stop');
+  if (!d.setupType) out.push('setup');
+  if (!d.exitDriver) out.push('exit driver');
+  if (d.before === null || d.worst === null || d.after === null) out.push('feelings');
+  if (!d.lesson.trim()) out.push('lesson');
+  return out;
+}

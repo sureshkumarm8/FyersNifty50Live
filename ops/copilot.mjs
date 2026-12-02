@@ -374,7 +374,8 @@ export function createCopilot({
 
   function writeEod() {
     const manual = (() => { try { return read('manual', { date: day, limit: 0 }); } catch { return []; } })();
-    const trades = manual.filter(r => r.event === 'TRADE');
+    // a re-save of the same trade replaces the earlier one
+    const trades = [...new Map(manual.filter(r => r.event === 'TRADE').map(r => [r.entryTime, r])).values()];
     const tickets = manual.filter(r => r.event === 'TICKET');
     const replay = replayDay();
     const failures = events.filter(e => e.stage === 'FAILED');
@@ -395,7 +396,7 @@ export function createCopilot({
       '',
       '## Your trades (Manual tab)',
       ...(trades.length
-        ? trades.map(r => `- ${r.view ?? '?'} ${r.strike ?? ''} ${r.optionType ?? ''} ${r.entryTime}→${r.exitTime} · ₹${r.gross} gross${r.charges ? `, net ₹${Math.round((r.gross - r.charges) * 100) / 100}` : ''} · Nifty ${r.excursion?.spotIn ?? '?'}→${r.excursion?.spotOut ?? '?'} · best ${r.excursion?.mfe ?? '?'} / worst ${r.excursion?.mae ?? '?'} pts · feelings ${JSON.stringify(r.feelings ?? {})}`)
+        ? trades.map(r => `- ${r.view ?? '?'} ${r.strike ?? ''} ${r.optionType ?? ''} ${r.entryTime}→${r.exitTime} · ₹${r.gross} gross${r.charges ? `, net ₹${Math.round((r.gross - r.charges) * 100) / 100}` : ''} · Nifty ${r.excursion?.spotIn ?? '?'}→${r.excursion?.spotOut ?? '?'} · best ${r.excursion?.mfe ?? '?'} / worst ${r.excursion?.mae ?? '?'} pts · feelings ${JSON.stringify(r.feelings ?? {})}${r.setup ? ` · setup: ${r.setup}` : ''}${r.stop ? ` · stop ${r.stop}` : ''}${r.exitDriver ? ` · exit: ${r.exitDriver}${r.exitNote ? ` (${r.exitNote})` : ''}` : ''}${r.lesson ? ` · lesson: ${r.lesson}` : ''}`)
         : [`- none saved${tickets.length ? ` (${tickets.length} ticket(s) logged: paste the Kite lines in the Manual tab to complete them)` : ''}`]),
       '',
       '## PAPER shadow (your system, mechanical: first confirmed setup, room ≥ 30, wall defended)',

@@ -19,7 +19,9 @@ import {
   Bar, SetupEvent, WallsAt, fiveMinuteTrend, initialSetupState, stepWallSetup, toFiveMinuteBars, toMinuteBars, trailLevel
 } from '../../services/wallSetup';
 import { DEFAULT_CHARGES, Product, Side, checkTicket } from '../../services/tradeTicket';
-import { Feelings, journalRow, measureExcursion, pairRoundTrips, parseExecutedOrders } from '../../services/manualJournal';
+import {
+  EXIT_DRIVERS, Feelings, SETUP_TYPES, journalRow, measureExcursion, missingFields, pairRoundTrips, parseExecutedOrders, rulesText, scoreRules, stopProblem
+} from '../../services/manualJournal';
 import { deriveManualDecision, marketPhase, onTrack, RecordTrade, Tone } from '../../services/manualDecision';
 import { fetchOpsState } from '../../services/opsClient';
 import { logJournal } from '../../services/journal';
@@ -108,6 +110,25 @@ function runSetup(historyNewestFirst: MarketSnapshot[]) {
 // ---------------------------------------------------------------------------
 // building blocks
 // ---------------------------------------------------------------------------
+/** A numbered step of the journal form. */
+const Step: React.FC<{ n: number; title: string; sub?: string; children: React.ReactNode }> = ({ n, title, sub, children }) => (
+  <div className="flex gap-3">
+    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/15 text-[11px] font-black text-sky-300">{n}</div>
+    <div className="min-w-0 flex-1">
+      <div className="mb-1.5 text-[12.5px] font-bold text-slate-200">{title}{sub && <span className="ml-2 text-[10.5px] font-normal text-slate-500">{sub}</span>}</div>
+      {children}
+    </div>
+  </div>
+);
+
+/** A one-tap choice. */
+const Chip: React.FC<{ on: boolean; onClick: () => void; title?: string; tone?: 'emerald' | 'amber'; children: React.ReactNode }> = ({ on, onClick, title, tone = 'emerald', children }) => (
+  <button type="button" title={title} onClick={onClick}
+    className={`rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold transition ${on ? (tone === 'amber' ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/50' : 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/50') : 'bg-slate-900 text-slate-400 hover:text-slate-200'}`}>
+    {children}
+  </button>
+);
+
 const Card: React.FC<{ title?: React.ReactNode; right?: React.ReactNode; className?: string; children: React.ReactNode }> = ({ title, right, className = '', children }) => (
   <section className={`rounded-2xl border border-white/[0.06] bg-gradient-to-b from-slate-900/80 to-slate-950/60 p-4 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6)] ${className}`}>
     {(title || right) && (
@@ -346,19 +367,43 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: n
   useEffect(() => { trailRef.current = trailOn ? trail : null; }, [trail, trailOn]);
   const trailHit = trail !== null && spot !== null && (side === 'LONG' ? spot <= trail : spot >= trail);
 
-  // journal
-  const [paste, setPaste] = useState('');
-  const [charges, setCharges] = useState('');
-  const [feel, setFeel] = useState<Feelings>({ before: null, worst: null, after: null, words: '' });
-  const [stopUsed, setStopUsed] = useState('');
+  // journal: one form, every question a review asks, kept as a per-day draft so a refresh loses nothing
+  const draftKey = `manual_journal_draft_${istDay()}`;
+  const draft0 = (() => { try { return JSON.parse(store.get(draftKey) || '{}'); } catch { return {}; } })();
+  const [paste, setPaste] = useState<string>(draft0.paste ?? '');
+  const [charges, setCharges] = useState<string>(draft0.charges ?? '');
+  const [feel, setFeel] = useState<Feelings>(draft0.feel ?? { before: null, worst: null, after: null, words: '' });
+  const [stopUsed, setStopUsed] = useState<string>(draft0.stopUsed ?? '');
+  const [setupType, setSetupType] = useState<string>(draft0.setupType ?? '');
+  const [setupNote, setSetupNote] = useState<string>(draft0.setupNote ?? '');
+  const [confirmed, setConfirmed] = useState<boolean | null>(draft0.confirmed ?? null);
+  const [exitDriver, setExitDriver] = useState<string>(draft0.exitDriver ?? '');
+  const [exitNote, setExitNote] = useState<string>(draft0.exitNote ?? '');
+  const [lesson, setLesson] = useState<string>(draft0.lesson ?? '');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    store.set(draftKey, JSON.stringify({ paste, charges, feel, stopUsed, setupType, setupNote, confirmed, exitDriver, exitNote, lesson }));
+    setSaved(false);
+  }, [draftKey, paste, charges, feel, stopUsed, setupType, setupNote, confirmed, exitDriver, exitNote, lesson]);
+  // the stop you logged with "I took this trade" is the stop you used, unless you say otherwise
+  useEffect(() => { if (!stopUsed && loggedTrade?.stop) setStopUsed(String(loggedTrade.stop)); }, [loggedTrade, stopUsed]);
   const trips = useMemo(() => pairRoundTrips(parseExecutedOrders(paste)), [paste]);
+  const setupLabel = SETUP_TYPES.find(s => s.id === setupType)?.label ?? '';
+  const setupText = [setupLabel, setupNote.trim()].filter(Boolean).join(': ');
+  const exitText = exitDriver ? `${exitDriver}${exitNote.trim() ? `: ${exitNote.trim()}` : ''}` : '';
   const rows = trips.map((t, i) => {
     const ex = measureExcursion(t, istDay(), setup.ticks);
-    return { t, ex, row: journalRow(istDay(), i + 1, t, ex, { charges: num(charges), setup: '', stop: num(stopUsed), exitDriver: '', rulesKept: '', lesson: '', feelings: feel }) };
+    const rules = scoreRules(t, i + 1, num(stopUsed), ex.spotIn, confirmed);
+    const stopWarn = stopProblem(t.view, ex.spotIn, num(stopUsed));
+    return { t, ex, rules, stopWarn, row: journalRow(istDay(), i + 1, t, ex, { charges: num(charges), setup: setupText, stop: num(stopUsed), exitDriver: exitText, rulesKept: rulesText(rules), lesson: lesson.trim(), feelings: feel }) };
   });
-  const [saved, setSaved] = useState(false);
+  const missing = missingFields({ stop: num(stopUsed), setupType, exitDriver, before: feel.before, worst: feel.worst, after: feel.after, lesson, charges: num(charges) });
   const saveJournal = () => {
-    rows.forEach(r => logJournal('manual', { event: 'TRADE', ...r.t, excursion: r.ex, charges: num(charges), stop: num(stopUsed), feelings: feel, row: r.row }));
+    rows.forEach(r => logJournal('manual', {
+      event: 'TRADE', ...r.t, excursion: r.ex, charges: num(charges), stop: num(stopUsed), feelings: feel,
+      setupType: setupType || null, setup: setupText || null, confirmed, exitDriver: exitDriver || null, exitNote: exitNote.trim() || null,
+      rules: r.rules, lesson: lesson.trim() || null, row: r.row
+    }));
     const net = rows.reduce((a, r) => a + r.t.gross, 0) - (num(charges) ?? 0);
     store.set('manual_last_day', JSON.stringify({ day: istDay(), net: Math.round(net), trades: rows.length }));
     setSaved(true);
@@ -580,41 +625,87 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: n
           </div>
         </div>
 
-        {/* 4 · journal */}
-        <details className="group rounded-2xl border border-white/[0.06] bg-slate-900/50 p-4" open={rows.length > 0}>
-          <summary className="flex cursor-pointer list-none items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-400">Journal · paste Kite's Executed lines</span>
-            <span className="text-[10px] text-slate-500 group-open:hidden">open</span>
-          </summary>
-          <div className="mt-3 space-y-2">
-            <textarea className={`${input} h-24 font-mono text-[11px]`} value={paste} onChange={e => { setPaste(e.target.value); setSaved(false); }} placeholder="09:42:07  SELL  NIFTY 1st w DEC 25750 CE NFO  NRML  65 / 65  236.15  COMPLETE" />
-            <div className="grid grid-cols-2 gap-2 text-[10.5px] text-slate-400 md:grid-cols-5">
-              <label>Charges ₹ (contract note)<input className={input} value={charges} onChange={e => setCharges(e.target.value)} /></label>
-              <label>Stop you used (Nifty)<input className={input} value={stopUsed} onChange={e => setStopUsed(e.target.value)} /></label>
-              {(['before', 'worst', 'after'] as const).map(k => (
-                <label key={k}>Feeling {k} · 1 calm – 5 panicky
-                  <select className={input} value={feel[k] ?? ''} onChange={e => setFeel({ ...feel, [k]: e.target.value ? Number(e.target.value) : null })}>
-                    <option value="">?</option>{[1, 2, 3, 4, 5].map(n => <option key={n}>{n}</option>)}
-                  </select>
-                </label>
+        {/* 4 · journal: one form, five short steps */}
+        <Card title="Log today's trade" right={<span className="text-[10px] text-slate-500">{rows.length ? (missing.length ? `still blank: ${missing.join(', ')}` : 'complete ✓') : 'paste your orders to start'}</span>}>
+          <div className="space-y-4">
+            <Step n={1} title="Paste the orders" sub="Kite → Orders → Executed: copy the rows (the header line is fine)">
+              <textarea className={`${input} h-20 font-mono text-[11px]`} value={paste} onChange={e => setPaste(e.target.value)} placeholder={'09:30:18  SELL  NIFTY 1st w DEC 25750 CE NFO  NRML  65 / 65  318.50  COMPLETE\n09:27:20  BUY   NIFTY 1st w DEC 25750 CE NFO  NRML  65 / 65  271.90  COMPLETE'} />
+              {rows.map((r, i) => (
+                <div key={i} className="mt-2 rounded-lg bg-slate-950/50 p-2.5 font-mono text-[11.5px] text-slate-300">
+                  <b className={r.t.view === 'LONG' ? 'text-emerald-300' : 'text-rose-300'}>{r.t.view}</b> {r.t.strike} {r.t.optionType} · {r.t.entryTime}→{r.t.exitTime} · {r.t.entryPrice}→{r.t.exitPrice} × {r.t.qty} = <b className={r.t.gross >= 0 ? 'text-emerald-300' : 'text-rose-300'}>₹{r.t.gross}</b> gross
+                  {' '}· Nifty {r.ex.spotIn ?? '?'}→{r.ex.spotOut ?? '?'} · best {r.ex.mfe ?? '?'} / worst {r.ex.mae ?? '?'} pts
+                  {r.t.product !== 'MIS' && <span className="text-amber-300"> · {r.t.product}</span>}
+                </div>
               ))}
-            </div>
-            <input className={input} placeholder="a word or two (calm, hope, FOMO, relief…)" value={feel.words} onChange={e => setFeel({ ...feel, words: e.target.value })} />
-            {rows.map((r, i) => (
-              <div key={i} className="rounded-lg bg-slate-950/50 p-2.5 font-mono text-[11.5px] text-slate-300">
-                {r.t.view} {r.t.strike} {r.t.optionType} · {r.t.entryTime}→{r.t.exitTime} · {r.t.entryPrice}→{r.t.exitPrice} × {r.t.qty} = <b className={r.t.gross >= 0 ? 'text-emerald-300' : 'text-rose-300'}>₹{r.t.gross}</b>
-                {' '}· Nifty {r.ex.spotIn ?? '?'}→{r.ex.spotOut ?? '?'} · best {r.ex.mfe ?? '?'} / worst {r.ex.mae ?? '?'} pts
-                {r.t.product !== 'MIS' && <span className="text-amber-300"> · {r.t.product}</span>}
+              {paste.trim() && !rows.length && <div className="mt-2 text-[11px] text-amber-300">No BUY + SELL pair found yet. Paste both rows, each ending in COMPLETE.</div>}
+            </Step>
+
+            <Step n={2} title="Your plan" sub="what you saw and where you would have got out">
+              <div className="flex flex-wrap gap-1.5">
+                {SETUP_TYPES.map(s => <Chip key={s.id} on={setupType === s.id} onClick={() => setSetupType(setupType === s.id ? '' : s.id)} title={s.hint}>{s.label}</Chip>)}
               </div>
-            ))}
+              <div className="mt-2 grid gap-2 text-[10.5px] text-slate-400 md:grid-cols-[minmax(0,1fr)_160px]">
+                <label>Why this trade (walls, confirmation, context)<input className={input} value={setupNote} onChange={e => setSetupNote(e.target.value)} placeholder="25950 floor held, broke 26000, Sensibull buyers more" /></label>
+                <label>Stop (Nifty spot)<input className={`${input} ${rows.some(r => r.stopWarn) ? 'border-rose-500/60' : ''}`} value={stopUsed} onChange={e => setStopUsed(e.target.value)} placeholder="25950" /></label>
+              </div>
+              {rows.map((r, i) => r.stopWarn && <div key={i} className="mt-1 text-[11px] text-rose-300">✕ {r.stopWarn}</div>)}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                Waited for confirmation before entering?
+                <Chip on={confirmed === true} onClick={() => setConfirmed(confirmed === true ? null : true)}>yes</Chip>
+                <Chip on={confirmed === false} onClick={() => setConfirmed(confirmed === false ? null : false)}>no, jumped in</Chip>
+              </div>
+            </Step>
+
+            <Step n={3} title="Why you exited" sub="be honest: this is the column that teaches the most">
+              <div className="flex flex-wrap gap-1.5">
+                {EXIT_DRIVERS.map(d => <Chip key={d.id} on={exitDriver === d.id} tone={d.id === 'FEAR' || d.id === 'GREED' ? 'amber' : 'emerald'} onClick={() => setExitDriver(exitDriver === d.id ? '' : d.id)} title={d.hint}>{d.label}</Chip>)}
+              </div>
+              <input className={`${input} mt-2`} value={exitNote} onChange={e => setExitNote(e.target.value)} placeholder="target reached, trend strong, exited on the first dip" />
+            </Step>
+
+            <Step n={4} title="How you felt" sub="1 very calm · 2 calm · 3 tense · 4 anxious · 5 panicky">
+              <div className="grid gap-2 sm:grid-cols-3">
+                {(['before', 'worst', 'after'] as const).map(k => (
+                  <div key={k} className="text-[10.5px] text-slate-400">{k === 'worst' ? 'at the worst point' : k === 'before' ? 'before entry' : 'after exit'}
+                    <div className="mt-1 flex gap-1">
+                      {[1, 2, 3, 4, 5].map(n => (
+                        <button key={n} type="button" onClick={() => setFeel({ ...feel, [k]: feel[k] === n ? null : n })}
+                          className={`h-8 flex-1 rounded-lg text-xs font-bold transition ${feel[k] === n ? (n <= 2 ? 'bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-500/50' : n === 3 ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-500/50' : 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-500/50') : 'bg-slate-900 text-slate-500 hover:text-slate-300'}`}>{n}</button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <input className={`${input} mt-2`} placeholder="a word or two (calm, confident, hope, FOMO, relief…)" value={feel.words} onChange={e => setFeel({ ...feel, words: e.target.value })} />
+            </Step>
+
+            <Step n={5} title="Lesson and charges" sub="one line you want to remember tomorrow">
+              <div className="grid gap-2 text-[10.5px] text-slate-400 md:grid-cols-[minmax(0,1fr)_160px]">
+                <label>Lesson<input className={input} value={lesson} onChange={e => setLesson(e.target.value)} placeholder="a confirmed setup can come right after 09:25; don't wait for 09:30 by habit" /></label>
+                <label>Charges ₹ (contract note)<input className={input} value={charges} onChange={e => setCharges(e.target.value)} placeholder="95.39" /></label>
+              </div>
+            </Step>
+
             {rows.length > 0 && (
-              <div className="flex gap-2">
-                <button onClick={saveJournal} className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-emerald-950">{saved ? 'saved ✓' : 'save to journal'}</button>
-                <button onClick={copyRows} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200">copy markdown row</button>
+              <div className="space-y-2 border-t border-white/[0.06] pt-3">
+                {rows.map((r, i) => (
+                  <div key={i} className="flex flex-wrap gap-1.5 text-[11px]">
+                    {r.rules.map(x => (
+                      <span key={x.rule} className={`rounded-lg border px-2 py-0.5 ${x.ok === true ? sev('OK') : x.ok === false ? sev('BLOCK') : sev('WARN')}`}>
+                        {x.ok === true ? '✓' : x.ok === false ? '✕' : '!'} {x.rule}{x.note ? ` · ${x.note}` : ''}
+                      </span>
+                    ))}
+                  </div>
+                ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button onClick={saveJournal} className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-emerald-950">{saved ? 'saved ✓' : 'save to journal'}</button>
+                  <button onClick={copyRows} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200">copy markdown row</button>
+                  <span className="text-[10.5px] text-slate-500">{missing.length ? `You can save now and fill ${missing.join(', ')} later. Saving again updates the trade.` : 'Everything filled in. Saving again updates the trade.'}</span>
+                </div>
               </div>
             )}
           </div>
-        </details>
+        </Card>
       </div>
     </div>
   );
