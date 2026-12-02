@@ -3,7 +3,7 @@
  * (2026-11-25..27) as pasted from Kite.
  */
 import { checkTicket, DEFAULT_CHARGES, TicketInput } from '../services/tradeTicket';
-import { journalRow, measureExcursion, pairRoundTrips, parseExecutedOrders } from '../services/manualJournal';
+import { journalRow, measureExcursion, missingFields, pairRoundTrips, parseExecutedOrders, rulesText, scoreRules, stopProblem } from '../services/manualJournal';
 
 let failures = 0;
 const check = (name: string, cond: boolean, detail = '') => {
@@ -67,6 +67,23 @@ check('writers leaving the support wall warns', checkTicket({ ...base, supportWa
 check('writers adding does not warn', !checkTicket({ ...base, supportWallOIChangePct: 11.3 }).checks.some(c => c.id === 'wall'));
 check('second trade of the day is blocked', !checkTicket({ ...base, tradesToday: 1 }).ok);
 check('SHORT stop must be above entry', !checkTicket({ ...base, side: 'SHORT', entry: 25780, stop: 25770, target: 25750, nextWall: 25700, supportWall: 25800 }).ok);
+
+// --- one-form journal (2026-12-01: LONG stop typed as 26,050 above a ~26,006 entry) ---
+{
+  const paste01 = `Time    Type    Instrument    Product    Qty.    Avg. price    Status
+09:30:18    SELL    NIFTY 1st w DEC 25750 CE NFO    NRML    65 / 65    318.50    COMPLETE
+09:27:20    BUY    NIFTY 1st w DEC 25750 CE NFO    NRML    65 / 65    271.90     COMPLETE`;
+  const [t01] = pairRoundTrips(parseExecutedOrders(paste01));
+  check('12-01 round trip: +₹3,029 gross, LONG, 2m58s', t01.gross === 3029 && t01.view === 'LONG' && t01.heldSec === 178, `${t01.gross} ${t01.heldSec}`);
+  check('a LONG stop above the entry is flagged as a typo', /below the entry/.test(stopProblem('LONG', 26006.3, 26050)));
+  check('the real stop 25,950 is accepted', stopProblem('LONG', 26006.3, 25950) === '');
+  check('a SHORT stop below the entry is flagged', /above the entry/.test(stopProblem('SHORT', 25772, 25750)));
+  const bad = scoreRules(t01, 1, 26050, 26006.3, true);
+  check('invalid stop scores ❌, NRML scores ⚠ (not a fail)', bad.find(r => r.rule === 'stop')!.ok === false && bad.find(r => r.rule === 'product')!.ok === null);
+  const good = rulesText(scoreRules(t01, 1, 25950, 26006.3, true));
+  check('rules text: 1/day ✅ · stop ✅ 25950 · confirmed ✅ · product ⚠', good === '1/day ✅ · stop ✅ 25950 · confirmed ✅ · product ⚠ NRML (accepted)', good);
+  check('missing fields lists what a review still needs', missingFields({ stop: 25950, setupType: 'BREAKOUT', exitDriver: '', before: 1, worst: 1, after: 1, lesson: '', charges: null }).join() === 'charges,exit driver,lesson');
+}
 
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }
 console.log('\nall manual trading checks passed');
