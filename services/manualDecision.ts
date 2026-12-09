@@ -12,7 +12,7 @@ import type { SetupEvent, SetupPlan, Stage, WallsAt } from './wallSetup';
 
 export type MarketPhase = 'CLOSED' | 'PRE_OPEN' | 'OPENING' | 'WINDOW' | 'LATE';
 export type DecisionWord =
-  | 'MARKET CLOSED' | 'PREPARE' | 'NO DATA' | 'IN TRADE' | 'DONE FOR TODAY'
+  | 'MARKET CLOSED' | 'PREPARE' | 'NO DATA' | 'IN TRADE' | 'STOP HIT' | 'DAY CLOSED' | 'DONE FOR TODAY'
   | 'SETUP CONFIRMED' | 'CAUTION' | 'WALL FAILED' | 'WATCH' | 'WAIT';
 export type Tone = 'slate' | 'sky' | 'amber' | 'emerald' | 'rose' | 'violet';
 
@@ -40,6 +40,10 @@ export interface DecisionInput {
   maxTrades: number;
   watched: { side: 'LONG' | 'SHORT'; entry: number | null; stop: number | null; target: number | null } | null;
   nextOpenLabel: string;
+  /** From tradeGuard.stopGuard on the watched trade. */
+  guard?: { state: string; message: string } | null;
+  /** From tradeGuard.dayLock. */
+  lock?: { locked: boolean; reason: string } | null;
 }
 
 const n = (x: number) => Math.round(x).toLocaleString('en-IN');
@@ -49,17 +53,25 @@ export function deriveManualDecision(i: DecisionInput): ManualDecision {
   if (i.phase === 'CLOSED') {
     return { word: 'MARKET CLOSED', tone: 'slate', line: `Review mode. ${i.nextOpenLabel}. Use your record and lessons below to prepare.` };
   }
+  if (i.watched && i.guard?.state === 'STOP_HIT') {
+    return { word: 'STOP HIT', tone: 'rose', line: i.guard.message };
+  }
   if (i.watched && i.spot !== null) {
     const w = i.watched;
     const sign = w.side === 'LONG' ? 1 : -1;
     const pts = w.entry !== null ? Math.round(sign * (i.spot - w.entry)) : null;
     const toStop = w.stop !== null ? Math.round(sign * (i.spot - w.stop)) : null;
     const toTarget = w.target !== null ? Math.round(sign * (w.target - i.spot)) : null;
+    if (i.guard?.state === 'STOP_TOUCHED') return { word: 'IN TRADE', tone: 'amber', line: i.guard.message };
+    if (i.guard?.state === 'TIME_CHECK') return { word: 'IN TRADE', tone: 'amber', line: i.guard.message };
     return {
       word: 'IN TRADE',
       tone: 'violet',
       line: `${w.side} ${pts !== null ? `${pts >= 0 ? '+' : ''}${pts} pts` : ''} · ${toStop !== null ? `${toStop} pts above your stop` : 'no stop logged'} · ${toTarget !== null ? `${toTarget} pts to target` : 'no target logged'}. Exit at your levels, without arguing.`
     };
+  }
+  if (i.lock?.locked) {
+    return { word: 'DAY CLOSED', tone: 'rose', line: i.lock.reason };
   }
   if (i.tradesToday >= i.maxTrades) {
     return { word: 'DONE FOR TODAY', tone: 'emerald', line: `${i.tradesToday}/${i.maxTrades} trade taken. Your system stops here; save the trade in the journal below.` };

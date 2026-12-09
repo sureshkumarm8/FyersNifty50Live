@@ -14,6 +14,11 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MarketSnapshot } from '../../types';
+import { LiveTick, tickCadenceSec, ticksForSetup } from '../../services/liveTicks';
+import { historyRow, WallHistoryRow } from '../../services/wallHistory';
+import WallHistory from './WallHistory';
+import WallDecisionPanel from './WallDecisionPanel';
+import { sideDecision } from '../../services/wallDecision';
 import { parseOiLadder, wallContext } from '../../services/oiWalls';
 import {
   Bar, SetupEvent, WallsAt, fiveMinuteTrend, initialSetupState, stepWallSetup, toFiveMinuteBars, toMinuteBars, trailLevel
@@ -22,6 +27,9 @@ import { DEFAULT_CHARGES, Product, Side, checkTicket } from '../../services/trad
 import {
   EXIT_DRIVERS, Feelings, SETUP_TYPES, journalRow, measureExcursion, missingFields, pairRoundTrips, parseExecutedOrders, rulesText, scoreRules, stopProblem
 } from '../../services/manualJournal';
+import { entryContext } from '../../services/entryContext';
+import { dayLock, stopGuard, WatchedTrade } from '../../services/tradeGuard';
+import { entryGate, leanWall, quickPlan } from '../../services/entryGate';
 import { deriveManualDecision, marketPhase, onTrack, RecordTrade, Tone } from '../../services/manualDecision';
 import { fetchOpsState } from '../../services/opsClient';
 import { logJournal } from '../../services/journal';
@@ -48,8 +56,7 @@ const TONE: Record<Tone, { ring: string; glow: string; text: string; chip: strin
   rose: { ring: 'border-rose-500/45', glow: 'from-rose-500/15', text: 'text-rose-200', chip: 'bg-rose-500/20 text-rose-200', dot: 'bg-rose-400' },
   violet: { ring: 'border-violet-500/45', glow: 'from-violet-500/20', text: 'text-violet-200', chip: 'bg-violet-500/20 text-violet-200', dot: 'bg-violet-400' }
 };
-const STEPS = ['AT_WALL', 'STALLING', 'TURNING', 'CONFIRMED'] as const;
-const STEP_LABEL: Record<string, string> = { AT_WALL: 'At wall', STALLING: 'Stalling', TURNING: 'Turning', CONFIRMED: 'Confirmed' };
+const VERDICT_WORD: Record<string, string> = { GO: '✓ confirmed', READY: '◎ trigger set', WATCH: '◌ at the wall', AVOID: '✕ skip', NONE: 'no setup' };
 
 function beep(freq: number) {
   try {
@@ -72,13 +79,20 @@ function nextOpenLabel(now = Date.now()) {
   return `Opens ${add === 0 ? 'today' : add === 1 ? 'tomorrow' : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]} 09:15`;
 }
 
-/** Runs the wall-setup machine over today's snapshots. Pure function of the history. */
-function runSetup(historyNewestFirst: MarketSnapshot[]) {
+/**
+ * Runs the wall-setup machine over today's prices. Pure function of its inputs.
+ * Bars come from every live tick (liveTicks), not just the one-per-minute history rows:
+ * a bar from a single reading has no real high/low, so a dip through a wall inside the
+ * minute was invisible (2026-12-04 replay: "LONG CONFIRMED @25600" at 09:16 on per-minute
+ * rows, "25600 FAILED" at 09:17 on the real ticks).
+ */
+function runSetup(historyNewestFirst: MarketSnapshot[], liveTicks: LiveTick[] = []) {
   const today = istDay();
-  const ticks = historyNewestFirst
-    .filter(s => typeof s.timestamp === 'number' && s.niftyLtp > 0 && istDay(s.timestamp!) === today && istMin(s.timestamp!) >= 9 * 60 && istMin(s.timestamp!) <= 15 * 60 + 30)
-    .map(s => ({ t: s.timestamp!, spot: s.niftyLtp, oiLadder: s.oiLadder ?? null }))
-    .reverse();
+  const ticks = ticksForSetup(
+    historyNewestFirst,
+    liveTicks,
+    t => istDay(t) === today && istMin(t) >= 9 * 60 && istMin(t) <= 15 * 60 + 30
+  );
   const allBars = toMinuteBars(ticks).filter(b => istMin(b.t) >= 9 * 60 + 15);
   const currentMinute = Math.floor(Date.now() / 60_000) * 60_000;
   const bars = allBars.filter(b => b.t < currentMinute);
@@ -96,15 +110,18 @@ function runSetup(historyNewestFirst: MarketSnapshot[]) {
   };
   const state = initialSetupState();
   const events: SetupEvent[] = [];
+  const rows: WallHistoryRow[] = [];
   let walls: WallsAt | null = null;
   for (const b of bars) {
     const w = wallsAt(b.t + 59_999);
     if (!w) continue;
     walls = w;
-    events.push(...stepWallSetup(state, b, w));
+    const ev = stepWallSetup(state, b, w);
+    events.push(...ev);
+    rows.push(historyRow(b, w, state, ev));
   }
   const fives = toFiveMinuteBars(bars).filter(b => b.t + 300_000 <= currentMinute);
-  return { state, events, walls, bars, trend: fiveMinuteTrend(fives), ticks, hasLadder: laddered.length > 0, lastLadder: laddered[laddered.length - 1]?.oiLadder ?? null };
+  return { state, events, rows, walls, bars, trend: fiveMinuteTrend(fives), ticks, hasLadder: laddered.length > 0, lastLadder: laddered[laddered.length - 1]?.oiLadder ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -129,17 +146,44 @@ const Chip: React.FC<{ on: boolean; onClick: () => void; title?: string; tone?: 
   </button>
 );
 
-const Card: React.FC<{ title?: React.ReactNode; right?: React.ReactNode; className?: string; children: React.ReactNode }> = ({ title, right, className = '', children }) => (
-  <section className={`rounded-2xl border border-white/[0.06] bg-gradient-to-b from-slate-900/80 to-slate-950/60 p-4 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6)] ${className}`}>
-    {(title || right) && (
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-400">{title}</h2>
-        {right}
-      </div>
-    )}
-    {children}
-  </section>
-);
+/**
+ * A section. With `id` it can be collapsed: the header toggles it, the choice is remembered
+ * per card, and `summary` shows a one-line read in the header while it is closed.
+ * `forceOpen` overrides the remembered choice (e.g. the trail while trailing).
+ */
+const Card: React.FC<{
+  title?: React.ReactNode; right?: React.ReactNode; className?: string; children: React.ReactNode;
+  id?: string; defaultOpen?: boolean; summary?: React.ReactNode; forceOpen?: boolean;
+}> = ({ title, right, className = '', children, id, defaultOpen = true, summary, forceOpen }) => {
+  const key = id ? `manual_card_${id}` : null;
+  const [stored, setStored] = useState<boolean>(() => {
+    if (!key) return true;
+    const v = store.get(key);
+    return v === null ? defaultOpen : v === 'open';
+  });
+  const open = forceOpen || stored;
+  const toggle = () => { if (!key || forceOpen) return; const next = !stored; setStored(next); store.set(key, next ? 'open' : 'closed'); };
+  return (
+    <section className={`rounded-2xl border border-white/[0.06] bg-gradient-to-b from-slate-900/80 to-slate-950/60 p-4 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6)] ${className}`}>
+      {(title || right) && (
+        <div className={`flex items-center justify-between gap-2 ${open ? 'mb-3' : ''}`}>
+          {key ? (
+            <button type="button" onClick={toggle} aria-expanded={open} disabled={forceOpen}
+              className="group flex min-w-0 items-center gap-2 text-left">
+              <span aria-hidden className={`inline-block text-[10px] text-slate-500 transition-transform group-hover:text-slate-300 ${open ? 'rotate-90' : ''}`}>▶</span>
+              <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-400 group-hover:text-slate-200">{title}</h2>
+              {!open && summary && <span className="truncate text-[11.5px] font-medium normal-case tracking-normal text-slate-300">· {summary}</span>}
+            </button>
+          ) : (
+            <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-400">{title}</h2>
+          )}
+          {open && right}
+        </div>
+      )}
+      {open && children}
+    </section>
+  );
+};
 
 const Pill: React.FC<{ ok: boolean | null; children: React.ReactNode; title?: string }> = ({ ok, children, title }) => (
   <span title={title} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${ok === null ? 'bg-slate-800/80 text-slate-400' : ok ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-300'}`}>
@@ -201,35 +245,6 @@ const WallMap: React.FC<{ ladder: string | null; spot: number | null; walls: Wal
   );
 };
 
-/** at wall → stalling → turning → confirmed, with failure shown in red. */
-const Stepper: React.FC<{ label: string; wall: number | null; stage: string; last: SetupEvent | null }> = ({ label, wall, stage, last }) => {
-  const failed = last?.stage === 'FAILED' && stage === 'IDLE';
-  const shown = last?.stage === 'CONFIRMED' && stage === 'IDLE' ? 'CONFIRMED' : stage;
-  const idx = STEPS.indexOf(shown as any);
-  return (
-    <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-3">
-      <div className="flex items-baseline justify-between">
-        <span className="text-[11px] font-semibold text-slate-300">{label}</span>
-        <span className="font-mono text-[12px] font-bold text-slate-100">{wall ?? '—'}</span>
-      </div>
-      <div className="mt-2.5 flex items-center gap-1">
-        {STEPS.map((s, i) => (
-          <React.Fragment key={s}>
-            <div className={`h-2 w-2 shrink-0 rounded-full ${failed ? 'bg-rose-500/70' : i <= idx ? (s === 'CONFIRMED' ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]' : 'bg-sky-400') : 'bg-slate-700'}`} />
-            {i < STEPS.length - 1 && <div className={`h-px flex-1 ${failed ? 'bg-rose-500/40' : i < idx ? 'bg-sky-400/70' : 'bg-slate-800'}`} />}
-          </React.Fragment>
-        ))}
-      </div>
-      <div className="mt-1 grid grid-cols-4 text-[9px] uppercase tracking-wider text-slate-500">
-        {STEPS.map(s => <span key={s} className={s === shown ? 'text-slate-200' : ''}>{STEP_LABEL[s]}</span>)}
-      </div>
-      <div className={`mt-2 min-h-[16px] text-[11px] ${failed ? 'text-rose-300' : 'text-slate-400'}`}>
-        {last ? `${hhmm(last.t)} · ${failed ? 'Wall failed — ' : ''}${last.note}` : 'No activity at this wall yet.'}
-      </div>
-    </div>
-  );
-};
-
 /** stop ← entry → target, with the next wall marked, so the bet is visible before you click buy. */
 const RRBar: React.FC<{ side: Side; entry: number | null; stop: number | null; target: number | null; wall: number | null }> = ({ side, entry, stop, target, wall }) => {
   if (entry === null || stop === null || target === null) {
@@ -265,14 +280,14 @@ const RRBar: React.FC<{ side: Side; entry: number | null; stop: number | null; t
 // ---------------------------------------------------------------------------
 // screen
 // ---------------------------------------------------------------------------
-export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: number | null }> = ({ historyLog, niftyLtp }) => {
+export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; liveTicks?: LiveTick[]; niftyLtp: number | null }> = ({ historyLog, liveTicks, niftyLtp }) => {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 5_000); return () => clearInterval(id); }, []);
   const phase = marketPhase(istMin(now), istWeekday(now));
   const latest = historyLog[0];
   const liveToday = latest?.timestamp && istDay(latest.timestamp) === istDay(now);
   const spot = phase === 'CLOSED' ? null : (niftyLtp ?? latest?.niftyLtp ?? null);
-  const setup = useMemo(() => runSetup(historyLog), [historyLog]);
+  const setup = useMemo(() => runSetup(historyLog, liveTicks), [historyLog, liveTicks]);
 
   // data quality + Momentum context
   const [ops, setOps] = useState<any>(null);
@@ -285,7 +300,8 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: n
   }, []);
   const ageSec = latest?.timestamp ? Math.round((now - latest.timestamp) / 1000) : null;
   const gaps = historyLog.slice(0, 7).map((s, i, a) => (i && s.timestamp && a[i - 1].timestamp ? (a[i - 1].timestamp! - s.timestamp) / 1000 : null)).filter((g): g is number => g !== null).sort((a, b) => a - b);
-  const cadence = gaps.length ? Math.round(gaps[Math.floor(gaps.length / 2)]) : null;
+  // History rows are one per minute, so their gaps say ~60 s whatever the feed does; use the live ticks.
+  const cadence = tickCadenceSec(setup.ticks) ?? (gaps.length ? Math.round(gaps[Math.floor(gaps.length / 2)]) : null);
   const momentum = ops?.snapshot?.engines?.momentum;
 
   // your record
@@ -335,29 +351,113 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: n
   const [qty, setQty] = useState('65');
   const dayKey = `manual_trades_${istDay()}`;
   const [tradesToday, setTradesToday] = useState(() => Number(store.get(dayKey) || 0));
-  const [loggedTrade, setLoggedTrade] = useState<{ side: Side; entry: number | null; stop: number | null; target: number | null } | null>(null);
+  // the trade you logged is watched until you say you are out; kept per day so a refresh does not drop the stop alert
+  const watchKey = `manual_watch_${istDay()}`;
+  const [loggedTrade, setLoggedTradeState] = useState<WatchedTrade | null>(() => { try { return JSON.parse(store.get(watchKey) || 'null'); } catch { return null; } });
+  const setLoggedTrade = (t: WatchedTrade | null) => { setLoggedTradeState(t); store.set(watchKey, JSON.stringify(t)); };
+  const stopHitKey = `manual_stophit_${istDay()}`;
+  const [stopHitToday, setStopHitToday] = useState(() => store.get(stopHitKey) === '1');
+  const lastClosedBar = setup.bars.length ? setup.bars[setup.bars.length - 1] : null;
+  const guardLive = stopGuard(phase === 'CLOSED' ? null : loggedTrade, lastClosedBar, spot, now);
+  // once hit, the stop stays hit for this trade, even if price comes back
+  const guard = stopHitToday && loggedTrade && phase !== 'CLOSED' && guardLive.state !== 'STOP_HIT'
+    ? { state: 'STOP_HIT' as const, message: 'Your stop was hit. Exit now; price coming back does not undo it.' }
+    : guardLive;
+  useEffect(() => { if (guard.state === 'STOP_TOUCHED') beep(440); }, [guard.state]);
+  const lock = dayLock(istDay(), record, stopHitToday);
+  // trades today = your own count or the journal's, whichever is higher (a trade saved without a ticket still counts)
+  const tradesEff = Math.max(tradesToday, lock.tradesToday);
+  useEffect(() => {
+    if (guard.state !== 'STOP_HIT' || stopHitToday) return;
+    setStopHitToday(true); store.set(stopHitKey, '1');
+    logJournal('manual', { event: 'STOP_HIT', trade: loggedTrade, bar: lastClosedBar, spot });
+    beep(330); setTimeout(() => beep(330), 600);
+    try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('STOP HIT · exit now', { body: guard.message }); } catch { /* ignore */ }
+  }, [guard.state]);
+  const markOut = () => { logJournal('manual', { event: 'EXIT_MARK', trade: loggedTrade, spot }); setLoggedTrade(null); };
   const num = (s: string) => (s.trim() === '' || !Number.isFinite(Number(s)) ? null : Number(s));
   const w = setup.walls;
-  const fillFromPlan = () => {
-    if (lastConfirmed?.plan) {
-      const p = lastConfirmed.plan;
-      setSide(p.side); setEntry(String(spot ?? p.entry)); setStop(String(p.stop)); setTarget(String(p.target));
-    } else if (spot) setEntry(String(spot));
-  };
   const nextWall = side === 'LONG' ? w?.ceiling ?? null : w?.floor ?? null;
+  // one tap: the plan for the side YOU picked. It never flips the side (12-03: the ticket went in as SHORT on a CE buy).
+  const fillFromPlan = () => {
+    const p = lastConfirmed?.plan;
+    if (p && p.side === side && lastConfirmed && now - lastConfirmed.t <= 15 * 60_000) {
+      setEntry(String(spot ?? p.entry)); setStop(String(p.stop)); setTarget(String(p.target));
+      return;
+    }
+    const q = quickPlan(side, spot, setup.bars, nextWall);
+    if (q) { setEntry(String(q.entry)); setStop(String(q.stop)); setTarget(String(q.target)); }
+    else if (spot) setEntry(String(spot));
+  };
+  // the wall you lean on is the strike between your stop and your entry (12-03: 25750, not the 25700 the app tracks)
+  const lean = leanWall(side, num(entry) ?? spot, num(stop));
+  const supportWall = lean ?? (side === 'LONG' ? w?.floor ?? null : w?.ceiling ?? null);
   const ticket = checkTicket({
     side, product, entry: num(entry) ?? spot ?? 0, stop: num(stop), target: num(target), nextWall,
-    supportWall: side === 'LONG' ? w?.floor ?? null : w?.ceiling ?? null,
+    supportWall,
     supportWallOIChangePct: side === 'LONG' ? w?.floorOIChangePct ?? null : w?.ceilingOIChangePct ?? null,
     qty: num(qty) ?? 65, premiumPerPoint: num(ppp), premium: num(premium), charges: DEFAULT_CHARGES,
-    tradesToday, maxTradesPerDay: 1, plannedPts: 30
+    tradesToday: tradesEff, maxTradesPerDay: 1, plannedPts: 30
   });
+  // the market around the plan: five questions answered from today's data (judgement aids, not a proven filter)
+  const context = useMemo(() => {
+    const dayOpen = setup.ticks.find(t => istMin(t.t) >= 9 * 60 + 15)?.spot ?? null;
+    const currentMinute = Math.floor(now / 60_000) * 60_000;
+    const pulse = ops?.snapshot?.market?.pulse;
+    return entryContext({
+      side, now, spot, dayOpen,
+      fiveMinBars: toFiveMinuteBars(setup.bars).filter(b => b.t + 300_000 <= currentMinute),
+      ladderTicks: setup.ticks,
+      supportWall,
+      events: setup.events,
+      adv: typeof pulse?.adv === 'number' ? pulse.adv : null,
+      dec: typeof pulse?.dec === 'number' ? pulse.dec : null
+    });
+  }, [side, now, spot, setup, supportWall, ops]);
+  // the gate: reasons to pause before a quick scalp; REASON items need one typed line
+  const gate = useMemo(() => {
+    const lad = setup.ticks.filter(t => t.oiLadder && t.t <= now);
+    const ladNow = lad[lad.length - 1] ?? null;
+    const ladAgo = ladNow ? [...lad].reverse().find(t => t.t <= ladNow.t - 5 * 60_000) ?? null : null;
+    return entryGate({
+      side, now, entry: num(entry) ?? spot, stop: num(stop), target: num(target), context,
+      ladderNow: ladNow?.oiLadder ?? null, ladderAgo: ladAgo?.oiLadder ?? null, events: setup.events
+    });
+  }, [side, now, spot, entry, stop, target, context, setup]);
+  // one live read per side for the wall-confirmation panel (same five context questions, asked for each side)
+  const decisions = useMemo(() => {
+    if (!liveToday) return null;
+    const dayOpen = setup.ticks.find(t => istMin(t.t) >= 9 * 60 + 15)?.spot ?? null;
+    const currentMinute = Math.floor(now / 60_000) * 60_000;
+    const fiveMinBars = toFiveMinuteBars(setup.bars).filter(b => b.t + 300_000 <= currentMinute);
+    const pulse = ops?.snapshot?.market?.pulse;
+    const read = (sd: Side) => sideDecision({
+      side: sd, now, spot, state: setup.state, events: setup.events, walls: w, ladderNow: setup.lastLadder,
+      day: {
+        open: dayOpen,
+        adv: typeof pulse?.adv === 'number' ? pulse.adv : null,
+        dec: typeof pulse?.dec === 'number' ? pulse.dec : null,
+        fiveMinCloses: fiveMinBars.slice(-3).map(b => b.c)
+      },
+      context: entryContext({
+        side: sd, now, spot, dayOpen, fiveMinBars, ladderTicks: setup.ticks,
+        supportWall: sd === 'LONG' ? w?.floor ?? null : w?.ceiling ?? null,
+        events: setup.events,
+        adv: typeof pulse?.adv === 'number' ? pulse.adv : null,
+        dec: typeof pulse?.dec === 'number' ? pulse.dec : null
+      })
+    });
+    return { long: read('LONG'), short: read('SHORT') };
+  }, [liveToday, now, spot, setup, w, ops]);
+  const [reason, setReason] = useState('');
+  const reasonOk = !gate.needsReason || reason.trim().length >= 8;
   const logEntry = () => {
     const n = tradesToday + 1;
     setTradesToday(n); store.set(dayKey, String(n)); store.set('manual_ppp', ppp);
     const e = num(entry) ?? spot;
-    setLoggedTrade({ side, entry: e, stop: num(stop), target: num(target) });
-    logJournal('manual', { event: 'TICKET', side, product, entry: e, stop: num(stop), target: num(target), premium: num(premium), premiumPerPoint: num(ppp), qty: num(qty), checks: ticket.checks, spot });
+    setLoggedTrade({ side, entry: e, stop: num(stop), target: num(target), at: Date.now() });
+    logJournal('manual', { event: 'TICKET', side, product, entry: e, stop: num(stop), target: num(target), premium: num(premium), premiumPerPoint: num(ppp), qty: num(qty), checks: ticket.checks, context: context.checks.map(c => ({ id: c.id, lean: c.lean, detail: c.detail })), contextAgainst: context.against, leanWall: lean, gate: gate.items, overrideReason: gate.needsReason ? reason.trim() : null, spot });
+    setReason('');
   };
 
   // trail
@@ -419,7 +519,7 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: n
     long: { stage: setup.state.long.stage, last: longLast },
     short: { stage: setup.state.short.stage, last: shortLast },
     ageMs: { long: longLast ? now - longLast.t - 60_000 : Infinity, short: shortLast ? now - shortLast.t - 60_000 : Infinity },
-    tradesToday, maxTrades: 1, watched: loggedTrade, nextOpenLabel: nextOpenLabel(now)
+    tradesToday: tradesEff, maxTrades: 1, watched: loggedTrade, nextOpenLabel: nextOpenLabel(now), guard, lock
   });
   const T = TONE[decision.tone];
   const countdown = (() => {
@@ -484,15 +584,13 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: n
 
         {/* 2 · map + steppers | on track */}
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-          <Card title="Walls around price" right={<span className="text-[10px] text-slate-500">OI per strike · writers' change over ~5 min</span>}>
+          <Card id="walls" title="OI walls around price" summary={liveToday && w ? `floor ${w.floor ?? '—'} · ceiling ${w.ceiling ?? '—'}` : 'no ladder yet'}
+            right={<span className="text-[10px] text-slate-500">OI per strike · writers' change over ~5 min</span>}>
             <WallMap ladder={liveToday ? setup.lastLadder : null} spot={spot} walls={liveToday ? w : null} />
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Stepper label="LONG off the floor" wall={w?.floor ?? null} stage={setup.state.long.stage} last={longLast} />
-              <Stepper label="SHORT off the ceiling" wall={w?.ceiling ?? null} stage={setup.state.short.stage} last={shortLast} />
-            </div>
           </Card>
 
-          <Card title="Am I on track?" right={<span className="text-[10px] text-slate-500">from your journal</span>}>
+          <Card id="track" title="Am I on track?" summary={record?.length ? `${track.winRate ?? '—'}% wins · ${rupees(track.net)} · ${track.trades} trades` : undefined}
+            right={<span className="text-[10px] text-slate-500">from your journal</span>}>
             {record === null ? (
               <div className="text-[12px] text-slate-500">Loading your record… (needs the restarted server)</div>
             ) : (
@@ -545,15 +643,23 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: n
           </Card>
         </div>
 
+        {/* 2b · wall confirmations, live history */}
+        <Card id="confirm" title="Wall confirmations · live"
+          summary={decisions ? `LONG ${VERDICT_WORD[decisions.long.verdict]} · SHORT ${VERDICT_WORD[decisions.short.verdict]}` : undefined}
+          right={<span className="text-[10px] text-slate-500">updates every minute close · hover the chart for any minute</span>}>
+          {decisions && <div className="mb-4"><WallDecisionPanel long={decisions.long} short={decisions.short} closed={phase === 'CLOSED'} /></div>}
+          <WallHistory rows={liveToday ? setup.rows : []} spot={spot} closed={phase === 'CLOSED'} decisions={decisions} />
+        </Card>
+
         {/* 3 · plan the trade | trail + today */}
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-          <Card title="Plan the trade" right={<button onClick={fillFromPlan} className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/5">use last confirmed setup</button>}>
+          <Card id="plan" title="Plan the trade" summary={`${side}${num(stop) !== null ? ` · stop ${num(stop)}` : ''}${num(target) !== null ? ` · target ${num(target)}` : ''}`} right={<button onClick={fillFromPlan} title="Stop beyond the last 3 one-min bars, target 10 before the next wall (or the app's confirmed plan for this side)" className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/5">quick plan · {side}</button>}>
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <div className="grid grid-cols-2 gap-2.5 text-[10.5px] text-slate-400">
                 <label className="col-span-2 flex gap-1.5">
                   {(['LONG', 'SHORT'] as Side[]).map(sd => (
                     <button key={sd} type="button" onClick={() => setSide(sd)}
-                      className={`flex-1 rounded-lg py-2 text-sm font-bold transition ${side === sd ? (sd === 'LONG' ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/50' : 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/50') : 'bg-slate-900 text-slate-400'}`}>{sd}</button>
+                      className={`flex-1 rounded-lg py-2 text-sm font-bold transition ${side === sd ? (sd === 'LONG' ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/50' : 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/50') : 'bg-slate-900 text-slate-400'}`}>{sd} <span className="text-[10px] font-normal opacity-70">· buy {sd === 'LONG' ? 'CE' : 'PE'}</span></button>
                   ))}
                   {(['MIS', 'NRML'] as Product[]).map(pr => (
                     <button key={pr} type="button" onClick={() => setProduct(pr)}
@@ -592,17 +698,56 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: n
                 <span key={c.id + c.message} className={`rounded-lg border px-2 py-1 text-[11px] ${sev(c.severity)}`}>{c.severity === 'OK' ? '✓' : c.severity === 'WARN' ? '!' : '✕'} {c.message}</span>
               ))}
             </div>
+            <details className="group mt-4 rounded-xl border border-white/[0.06] bg-slate-950/40 p-3">
+              <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
+                <span className="text-[12px] font-bold text-slate-200"><span aria-hidden className="mr-1.5 inline-block text-[10px] text-slate-500 transition-transform group-open:rotate-90">▶</span>Is the market with you? <span className="font-normal text-slate-500">({side} · same checks as the panel above)</span></span>
+                <span className={`text-[11px] font-semibold ${context.against >= 3 ? 'text-rose-300' : context.against === 2 ? 'text-amber-300' : context.forCount >= 3 ? 'text-emerald-300' : 'text-slate-400'}`}>{context.summary}</span>
+              </summary>
+              <div className="mt-2 space-y-1">
+                {context.checks.map(c => (
+                  <div key={c.id} className="flex gap-2 text-[11.5px]">
+                    <span className={`w-[68px] shrink-0 rounded px-1.5 py-0.5 text-center text-[10px] font-bold ${c.lean === 'FOR' ? 'bg-emerald-500/15 text-emerald-300' : c.lean === 'AGAINST' ? 'bg-rose-500/15 text-rose-300' : c.lean === 'NEUTRAL' ? 'bg-slate-700/50 text-slate-300' : 'bg-slate-800/60 text-slate-500'}`}>{c.lean === 'FOR' ? 'with you' : c.lean === 'AGAINST' ? 'against' : c.lean === 'NEUTRAL' ? 'neutral' : 'no data'}</span>
+                    <span className="min-w-0"><span className="text-slate-200">{c.question}</span> <span className="text-slate-500">{c.detail}</span></span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 text-[10px] text-slate-500">Judgement aids, not a proven filter: they are saved with each trade so they can be tested over time.</div>
+            </details>
+            {gate.items.length > 0 && (
+              <div className={`mt-4 rounded-xl border p-3 ${gate.needsReason ? 'border-rose-500/30 bg-rose-500/[0.07]' : 'border-amber-500/25 bg-amber-500/[0.06]'}`}>
+                <div className={`mb-1.5 text-[12px] font-bold ${gate.needsReason ? 'text-rose-200' : 'text-amber-200'}`}>{gate.needsReason ? 'Pause: this looks like your losing trade type' : 'Before you click'}</div>
+                <ul className="space-y-1 text-[11.5px]">
+                  {gate.items.map(g => <li key={g.id} className={g.severity === 'REASON' ? 'text-rose-200/90' : 'text-amber-200/90'}>{g.severity === 'REASON' ? '✕' : '!'} {g.message}</li>)}
+                </ul>
+                {gate.needsReason && (
+                  <label className="mt-2 block text-[10.5px] text-slate-400">Why take it anyway? (one line, saved with the trade)
+                    <input className={input} value={reason} onChange={e => setReason(e.target.value)} placeholder="If you can't write it, skip the trade" />
+                  </label>
+                )}
+              </div>
+            )}
             <div className="mt-4 flex items-center gap-3">
-              <button disabled={!ticket.ok || phase === 'CLOSED'} onClick={logEntry}
-                className={`rounded-xl px-4 py-2.5 text-sm font-bold transition ${ticket.ok && phase !== 'CLOSED' ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-emerald-950 shadow-[0_8px_24px_-8px_rgba(16,185,129,0.7)] hover:brightness-110' : 'cursor-not-allowed bg-slate-800 text-slate-500'}`}>
-                {phase === 'CLOSED' ? 'Market closed' : ticket.ok ? 'I took this trade · log the plan' : 'Fix the ✕ items first'}
+              <button disabled={!ticket.ok || !reasonOk || phase === 'CLOSED' || lock.locked} onClick={logEntry}
+                className={`rounded-xl px-4 py-2.5 text-sm font-bold transition ${ticket.ok && reasonOk && phase !== 'CLOSED' && !lock.locked ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-emerald-950 shadow-[0_8px_24px_-8px_rgba(16,185,129,0.7)] hover:brightness-110' : 'cursor-not-allowed bg-slate-800 text-slate-500'}`}>
+                {phase === 'CLOSED' ? 'Market closed' : lock.locked ? 'Day closed · see you tomorrow' : !ticket.ok ? 'Fix the ✕ items first' : !reasonOk ? 'Write why, or skip' : `I took this trade · ${side} (bought ${side === 'LONG' ? 'CE' : 'PE'})`}
               </button>
-              <span className="text-[11px] text-slate-500">trades today {tradesToday}/1 · you place the order in Kite</span>
+              <span className="text-[11px] text-slate-500">trades today {tradesEff}/1 · you place the order in Kite</span>
             </div>
           </Card>
 
           <div className="space-y-4">
-            <Card title="Trail">
+            {loggedTrade && (
+              <Card title="Your trade" right={<button onClick={markOut} className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-200 transition hover:bg-white/5" title="Click after the Kite sell is filled: until then the stop alarm keeps watching">I'm out · sold in Kite</button>}>
+                <div className="font-mono text-[12px] text-slate-300">
+                  {loggedTrade.side} from {loggedTrade.entry ?? '?'} · stop <b className="text-rose-300">{loggedTrade.stop ?? 'none'}</b> · target <b className="text-emerald-300">{loggedTrade.target ?? 'none'}</b>
+                </div>
+                {guard.state === 'STOP_HIT' && <div className="mt-2 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-[12.5px] font-bold text-rose-200">STOP HIT · {guard.message}</div>}
+                {guard.state === 'STOP_TOUCHED' && <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-[12px] font-semibold text-amber-200">{guard.message}</div>}
+                {guard.state === 'TIME_CHECK' && <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">{guard.message}</div>}
+                {guard.state === 'OK' && <div className="mt-1.5 text-[10.5px] text-slate-500">Watching: warning when spot touches your stop, alarm when a 1-min bar closes through it or spot is 8+ pts through; a check at 15 min if it isn't working.</div>}
+              </Card>
+            )}
+            <Card id="trail" title="Trail" defaultOpen={false} forceOpen={trailOn} summary={trail !== null ? `trail ${fmt(trail)}` : 'start it once the target is hit'}>
               <div className="flex flex-wrap items-center gap-3 text-[12px] text-slate-300">
                 <button onClick={() => setTrailOn(!trailOn)} disabled={phase === 'CLOSED'} className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${trailOn ? 'bg-sky-500 text-sky-950' : 'bg-slate-800 text-slate-300 disabled:opacity-50'}`}>{trailOn ? 'trailing' : 'target hit → start trail'}</button>
                 {trail !== null ? (
@@ -610,23 +755,13 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; niftyLtp: n
                 ) : <span className="text-slate-500">Moves only one way; exit when price closes through it.</span>}
               </div>
             </Card>
-            <Card title="Today" right={<span className="text-[10px] text-slate-500">{setup.events.length} setup events</span>}>
-              <div className="max-h-64 space-y-1 overflow-y-auto custom-scrollbar">
-                {[...setup.events].reverse().slice(0, 40).map((e, i) => (
-                  <div key={i} className="flex gap-2 text-[11px]">
-                    <span className="w-10 shrink-0 font-mono text-slate-500">{hhmm(e.t)}</span>
-                    <span className={`w-16 shrink-0 font-bold ${e.stage === 'CONFIRMED' ? 'text-emerald-300' : e.stage === 'FAILED' ? 'text-rose-300' : e.stage === 'TURNING' ? 'text-sky-300' : 'text-amber-300'}`}>{STEP_LABEL[e.stage] ?? e.stage}</span>
-                    <span className="text-slate-400">{e.side} {e.wall} · {e.note}</span>
-                  </div>
-                ))}
-                {!setup.events.length && <div className="text-[12px] text-slate-500">{phase === 'CLOSED' ? 'Market closed. Setup events appear here during the session.' : 'Nothing yet today.'}</div>}
-              </div>
-            </Card>
           </div>
         </div>
 
         {/* 4 · journal: one form, five short steps */}
-        <Card title="Log today's trade" right={<span className="text-[10px] text-slate-500">{rows.length ? (missing.length ? `still blank: ${missing.join(', ')}` : 'complete ✓') : 'paste your orders to start'}</span>}>
+        <Card id="journal" title="Log today's trade" defaultOpen={false}
+          summary={rows.length ? (missing.length ? `still blank: ${missing.join(', ')}` : 'complete ✓') : 'paste your orders after the trade'}
+          right={<span className="text-[10px] text-slate-500">{rows.length ? (missing.length ? `still blank: ${missing.join(', ')}` : 'complete ✓') : 'paste your orders to start'}</span>}>
           <div className="space-y-4">
             <Step n={1} title="Paste the orders" sub="Kite → Orders → Executed: copy the rows (the header line is fine)">
               <textarea className={`${input} h-20 font-mono text-[11px]`} value={paste} onChange={e => setPaste(e.target.value)} placeholder={'09:30:18  SELL  NIFTY 1st w DEC 25750 CE NFO  NRML  65 / 65  318.50  COMPLETE\n09:27:20  BUY   NIFTY 1st w DEC 25750 CE NFO  NRML  65 / 65  271.90  COMPLETE'} />

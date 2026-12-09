@@ -245,7 +245,12 @@ export function createCopilot({
     const age = snapshot?.market?.quoteAgeSec;
     if (Number.isFinite(age) && age > 60) alert('data', 'warn', 'Price is stale', `Last quote ${age}s old. Check the app tab and the Paytm token.`, 'stale', 5 * 60_000);
     const cad = cadenceSec(ticks);
-    if (ticks.length >= 7 && cad !== null && cad > 45) alert('data', 'warn', 'Refresh is slow', `Prices arrive every ~${cad}s (setting is 30s).`, 'cadence', 10 * 60_000);
+    // Compare against the tab's own refresh setting (10/20/30 s); older tabs do not send it.
+    const settingSec = Number.isFinite(snapshot?.market?.refreshMs) && snapshot.market.refreshMs > 0 ? Math.round(snapshot.market.refreshMs / 1000) : 30;
+    const cycleSec = Number.isFinite(snapshot?.health?.cycleMs) ? Math.round(snapshot.health.cycleMs / 100) / 10 : null;
+    if (ticks.length >= 7 && cad !== null && cad > Math.max(15, settingSec * 1.5)) {
+      alert('data', 'warn', 'Refresh is slow', `Prices arrive every ~${cad}s (setting is ${settingSec}s${cycleSec !== null ? `, last fetch cycle took ${cycleSec}s` : ''}).`, 'cadence', 10 * 60_000);
+    }
     if (missingLadderRun >= 3) alert('data', 'warn', 'OI ladder missing', 'The last snapshots carry no per-strike OI; walls cannot be read.', 'ladder', 10 * 60_000);
   }
 
@@ -457,7 +462,14 @@ export function createCopilot({
     return alert('ops', /🚨|FAILED|NOT/.test(title) ? 'action' : 'info', String(title).slice(0, 80), String(message).slice(0, 600), `ops:${title}:${message}`, 60_000);
   }
 
-  return { onState, tickClock, status, writeEod, inbox, _internals: { get ticks() { return ticks; } } };
+  /** Today's ticks (oldest first) for the Manual tab's wall machine: every reading, not one per minute. */
+  function tickList(since = 0) {
+    const d = istDateStr(now());
+    if (d !== day) return { day: d, ticks: [] };
+    return { day, ticks: ticks.filter(x => x.t > since).map(x => ({ t: x.t, spot: x.spot, oiLadder: x.oiLadder ?? null })) };
+  }
+
+  return { onState, tickClock, status, tickList, writeEod, inbox, _internals: { get ticks() { return ticks; } } };
 }
 
 /** The server process's single co-pilot. */

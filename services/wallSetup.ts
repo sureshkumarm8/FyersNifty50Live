@@ -171,7 +171,8 @@ export function fiveMinuteTrend(completed5m: Bar[]): 'UP' | 'DOWN' | 'RANGE' {
   return 'RANGE';
 }
 
-function plan(side: Side, wall: number, entry: number, walls: WallsAt, p: SetupParams, oiChange: number | null): SetupPlan {
+/** The plan a confirmation at `entry` would get (exported for the Manual tab's trigger preview). */
+export function plan(side: Side, wall: number, entry: number, walls: WallsAt, p: SetupParams, oiChange: number | null): SetupPlan {
   const sign = side === 'LONG' ? 1 : -1;
   const nextWall = side === 'LONG' ? walls.ceiling : walls.floor;
   const room = nextWall === null ? null : Math.round(Math.abs(nextWall - entry) * 10) / 10;

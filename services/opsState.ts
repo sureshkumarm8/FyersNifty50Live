@@ -47,6 +47,8 @@ export interface OpsStateSnapshot {
     oiLadder?: string | null;
     /** Breadth, PCR, OI totals and heavyweight moves for the per-minute Market Pulse. */
     pulse?: MarketPulseInputs | null;
+    /** The tab's refresh setting (ms), so the server judges cadence against it. */
+    refreshMs?: number | null;
   };
   engines: {
     autotrade: { mode: 'PAPER' | 'LIVE'; requestedMode: 'PAPER' | 'LIVE'; armed: boolean; killed: boolean; broker: string | null };
@@ -57,7 +59,7 @@ export interface OpsStateSnapshot {
   positions: OpsPosition[];
   premarket: { decisionDate: string | null; generatedAt: number | null; bias?: string };
   vision: { lastCaptureAt: number | null; stale: boolean; verdict?: string; runId?: string };
-  health: { heartbeatLagMs: number; storageOk: boolean; journalQueue: number };
+  health: { heartbeatLagMs: number; storageOk: boolean; journalQueue: number; cycleMs?: number | null };
 }
 
 // --- engine reports ---------------------------------------------------------
@@ -118,6 +120,9 @@ export interface CollectInputs {
   heartbeatLagMs: number;
   storageOk: boolean;
   journalQueue: number;
+  refreshMs?: number | null;
+  /** How long the last data fetch cycle took, start to finish (ms). */
+  cycleMs?: number | null;
 }
 
 /** Vision captures run every few minutes in session; a quarter hour without one is a gap. */
@@ -174,7 +179,8 @@ export function collectOpsState(i: CollectInputs): OpsStateSnapshot {
       source: i.source,
       quoteAt: i.quoteAt ?? null,
       oiLadder: i.oiLadder ?? null,
-      pulse: i.pulse ?? null
+      pulse: i.pulse ?? null,
+      refreshMs: i.refreshMs ?? null
     },
     engines: {
       autotrade: {
@@ -204,7 +210,10 @@ export function collectOpsState(i: CollectInputs): OpsStateSnapshot {
       ...(i.vision?.bias ? { verdict: i.vision.bias } : {}),
       ...(i.vision?.id ? { runId: i.vision.id } : {})
     },
-    health: { heartbeatLagMs: Math.max(0, Math.round(i.heartbeatLagMs)), storageOk: i.storageOk, journalQueue: i.journalQueue }
+    health: {
+      heartbeatLagMs: Math.max(0, Math.round(i.heartbeatLagMs)), storageOk: i.storageOk, journalQueue: i.journalQueue,
+      cycleMs: Number.isFinite(i.cycleMs as number) ? Math.round(i.cycleMs as number) : null
+    }
   };
 }
 
@@ -281,6 +290,8 @@ export interface LiveInputs {
   quoteAt?: number | null;
   oiLadder?: string | null;
   pulse?: MarketPulseInputs | null;
+  refreshMs?: number | null;
+  cycleMs?: number | null;
 }
 
 const TAB_ID = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -388,6 +399,8 @@ export function startOpsStatePublisher(getLive: () => LiveInputs): () => void {
         quoteAt: live.quoteAt ?? null,
         oiLadder: live.oiLadder ?? null,
         pulse: live.pulse ?? null,
+        refreshMs: live.refreshMs ?? null,
+        cycleMs: live.cycleMs ?? null,
         storedMode: localStorage.getItem('autotrade_mode') === 'LIVE' ? 'LIVE' : 'PAPER',
         storedKilled: localStorage.getItem(`autotrade_killed_${today}`) === 'true',
         engines: reports.engines,
