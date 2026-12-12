@@ -3,7 +3,7 @@
  * Spot values are the app's 1-minute snapshots from ~/TradingJournal/<date>/state.jsonl.
  */
 import {
-  Bar, DEFAULT_SETUP_PARAMS, SetupEvent, WallsAt, fiveMinuteTrend, initialSetupState, scorePlan,
+  Bar, DEFAULT_SETUP_PARAMS, plan, SetupEvent, WallsAt, fiveMinuteTrend, initialSetupState, scorePlan,
   stepWallSetup, toFiveMinuteBars, toMinuteBars, trailLevel
 } from '../services/wallSetup';
 
@@ -36,7 +36,9 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString('en-GB', { timeZone: 
   check('11-27: turning on the 09:31 higher low', at(events, 'LONG', 'TURNING')?.t === ist('09:31'));
   check('11-27: confirmed at 09:32 (~25,828), not on the first uptick', conf?.t === ist('09:32') && conf.plan!.entry === 25827.8,
     conf ? `${hhmm(conf.t)} @ ${conf.plan!.entry}` : 'none');
-  check('11-27: stop 25,795, room 72 to 25900, wall defended', conf?.plan?.stop === 25795 && conf.plan.room === 72.3 && conf.plan.wallDefended === true && conf.plan.roomOk);
+  // entry 25,827.8 is 32.8 above wall - 5 (25,795), so the 30-pt risk cap pulls the stop to 25,797.8
+  check('11-27: stop capped at 25,797.8 (30 pts), room 72 to 25900, wall defended', conf?.plan?.stop === 25797.8 && conf.plan.stopCapped === true && conf.plan.risk === 30 && conf.plan.room === 72.3 && conf.plan.wallDefended === true && conf.plan.roomOk,
+    `${conf?.plan?.stop} capped=${conf?.plan?.stopCapped} risk=${conf?.plan?.risk}`);
   check('11-27: no failure', !at(events, 'LONG', 'FAILED'));
   const out = scorePlan(conf!.plan!, conf!.t, bars);
   check('11-27: target +30 hit at 09:36', out.result === 'TARGET' && out.exitT === ist('09:36'), `${out.result} ${hhmm(out.exitT)}`);
@@ -74,6 +76,15 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString('en-GB', { timeZone: 
 }
 
 check('default params match the system (30-pt target, wall - 5 stop)', DEFAULT_SETUP_PARAMS.targetPts === 30 && DEFAULT_SETUP_PARAMS.failBuffer === 5);
+{
+  const w = { floor: 25600, floorOIChangePct: 5, ceiling: 25800, ceilingOIChangePct: 5 };
+  const near = plan('LONG', 25600, 25620, w, DEFAULT_SETUP_PARAMS, 5);
+  check('near entry: stop stays wall - 5', near.stop === 25595 && !near.stopCapped && near.risk === 25);
+  const far = plan('LONG', 25600, 25650, w, DEFAULT_SETUP_PARAMS, 5);
+  check('far LONG entry: stop capped 30 below entry', far.stop === 25620 && far.stopCapped && far.risk === 30);
+  const farShort = plan('SHORT', 25800, 25750, w, DEFAULT_SETUP_PARAMS, 5);
+  check('far SHORT entry: stop capped 30 above entry', farShort.stop === 25780 && farShort.stopCapped && farShort.risk === 30);
+}
 
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }
 console.log('\nall wall setup checks passed');

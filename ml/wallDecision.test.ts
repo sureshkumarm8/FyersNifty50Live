@@ -53,6 +53,7 @@ ok('trigger price for both sides');
   const d3 = base(conf);
   assert.strictEqual(d3.verdict, 'GO');
   assert.ok(d3.plan && d3.plan.target > d3.plan.entry);
+  assert.strictEqual(d3.timeExitAt, d3.confirmedAt! + 60 * 60_000, 'time exit 60 min after the confirming bar');
   assert.notStrictEqual(base(conf, conf.end + 4 * 60_000).verdict, 'GO');
   ok('GO on a fresh confirmation, not 4 minutes later');
 
@@ -78,12 +79,16 @@ ok('trigger price for both sides');
   assert.strictEqual(breadthDown.verdict, 'AVOID');
   const trendDown = base(conf, conf.end, { day: { ...upDay, fiveMinCloses: [25640, 25630, 25620] } });
   assert.strictEqual(trendDown.verdict, 'AVOID');
-  const late = base(conf, conf.end + 0, { now: Date.UTC(2026, 11, 8, 6, 5, 0) }); // 11:35 IST
-  assert.ok(!late.dayAligned);
+  const t1135 = Date.UTC(2026, 11, 8, 6, 5, 0); // 11:35 IST
+  assert.ok(base(conf, conf.end, { now: t1135 }).dayAligned, 'no 11:30 cutoff: rising 5-min closes still count after 11:30');
+  const flatPm = base(conf, conf.end, { now: t1135, day: { ...upDay, fiveMinCloses: [25600, 25605, 25602] } });
+  assert.ok(!flatPm.dayAligned, 'after 11:30 a flat 5-min trend is not enough');
+  assert.ok(base(conf, conf.end, { day: { ...upDay, fiveMinCloses: [25600, 25605, 25602] } }).dayAligned, 'before 11:30 a flat trend is fine');
+  assert.ok(!base(conf, conf.end, { now: t1135, day: { ...upDay, fiveMinCloses: [] } }).dayAligned, 'after 11:30 the trend must be known');
   const noDay = base(conf, conf.end, { day: null });
   assert.strictEqual(noDay.verdict, 'AVOID', 'without an open price nothing counts as confirmed');
   assert.strictEqual(base(conf).dayAligned, true);
-  ok('against the open, breadth, 5-min trend, after 11:30, or no open -> not confirmed');
+  ok('against the open, breadth, 5-min trend (with you after 11:30), or no open -> not confirmed');
 }
 
 // 5. a failed floor blocks LONG for 15 minutes
@@ -118,9 +123,12 @@ ok('trigger price for both sides');
 {
   const t1030 = Date.UTC(2026, 11, 8, 5, 0, 0);
   const a = dayAlignment('SHORT', t1030, 25600, { open: 25650, adv: null, dec: null, fiveMinCloses: [] });
-  assert.deepStrictEqual(a.map(c => c.ok), [true, null, null, true]);
+  assert.deepStrictEqual(a.map(c => c.ok), [true, null, null]);
   const b = dayAlignment('SHORT', t1030, 25600, { open: 25650, adv: 40, dec: 8, fiveMinCloses: [25590, 25595, 25600] });
-  assert.deepStrictEqual(b.map(c => c.ok), [true, false, false, true]);
+  assert.deepStrictEqual(b.map(c => c.ok), [true, false, false]);
+  const t1200 = Date.UTC(2026, 11, 8, 6, 30, 0);
+  assert.deepStrictEqual(dayAlignment('SHORT', t1200, 25600, { open: 25650, adv: 8, dec: 40, fiveMinCloses: [25620, 25610, 25600] }).map(c => c.ok), [true, true, true]);
+  assert.deepStrictEqual(dayAlignment('SHORT', t1200, 25600, { open: 25650, adv: 8, dec: 40, fiveMinCloses: [25600, 25610, 25600] }).map(c => c.ok), [true, true, false]);
   ok('SHORT alignment mirrors LONG; unknowns are not counted against');
 }
 console.log('wallDecision: all passed');

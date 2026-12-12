@@ -16,7 +16,7 @@
  *                \-------------------------> FAILED (close beyond wall -/+ failBuffer)
  *
  * CONFIRMED carries a plan in Nifty points: entry (the confirming close), stop
- * (wall -/+ failBuffer), target (+targetPts, or 5 short of the next wall when
+ * (wall -/+ failBuffer, but never more than maxRiskPts from the entry), target (+targetPts, or 5 short of the next wall when
  * that is closer) and the room. It never places an order.
  *
  * Pure module: no React, no I/O, no clock. Bars in, events out.
@@ -53,6 +53,12 @@ export interface SetupParams {
   stallTolerance: number;
   /** The planned move. */
   targetPts: number;
+  /**
+   * The stop is never further than this from the entry (2026-12-11 backtest, 13 days,
+   * 67 confirmed signals: wall - 5 gave +745 pts with a worst loss of -56; capped at 30
+   * it gave +763 with a worst loss of -30. 20 and 25 cut too many winners).
+   */
+  maxRiskPts: number;
   /** Price this far away from the wall, unconfirmed, ends the watch. */
   leaveBuffer: number;
   /**
@@ -68,6 +74,7 @@ export const DEFAULT_SETUP_PARAMS: SetupParams = {
   failBuffer: 5,
   stallTolerance: 2,
   targetPts: 30,
+  maxRiskPts: 30,
   leaveBuffer: 15,
   minBounce: 10
 };
@@ -80,6 +87,8 @@ export interface SetupPlan {
   target: number;
   /** Target capped by the next wall in the path. */
   targetCapped: boolean;
+  /** Stop pulled in to maxRiskPts from the entry (the wall -/+ failBuffer was further). */
+  stopCapped: boolean;
   /** Points to the next wall in the path at confirmation; null when unknown. */
   room: number | null;
   risk: number;
@@ -187,7 +196,10 @@ export function plan(side: Side, wall: number, entry: number, walls: WallsAt, p:
     target = nextWall! - sign * 5;
     targetCapped = true;
   }
-  const stop = wall - sign * p.failBuffer;
+  const wallStop = wall - sign * p.failBuffer;
+  const maxRisk = p.maxRiskPts ?? Infinity;
+  const stopCapped = sign * (entry - wallStop) > maxRisk;
+  const stop = stopCapped ? entry - sign * maxRisk : wallStop;
   const r1 = (n: number) => Math.round(n * 10) / 10;
   return {
     side,
@@ -196,6 +208,7 @@ export function plan(side: Side, wall: number, entry: number, walls: WallsAt, p:
     stop: r1(stop),
     target: r1(target),
     targetCapped,
+    stopCapped,
     room,
     risk: r1(Math.abs(entry - stop)),
     reward: r1(Math.abs(target - entry)),

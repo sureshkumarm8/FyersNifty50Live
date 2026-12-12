@@ -172,7 +172,7 @@ export function createCopilot({
         const p = ev.plan;
         const inWindow = m >= COPILOT_TIMES.signalFrom && m <= COPILOT_TIMES.signalUntil;
         alert('setup', 'action', `Setup confirmed · ${label}`,
-          `entry ~${p.entry} · stop ${p.stop} · target ${p.target}${p.targetCapped ? ' (wall)' : ''} · room ${p.room ?? '?'}` +
+          `entry ~${p.entry} · stop ${p.stop}${p.stopCapped ? ' (30-pt cap)' : ''} · target ${p.target}${p.targetCapped ? ' (wall)' : ''} · room ${p.room ?? '?'}` +
           `${p.roomOk ? '' : ' · ROOM < 30'}${p.wallDefended === false ? ' · writers LEAVING' : ''}${inWindow ? '' : ' · outside 09:30–14:45'}`,
           `conf:${ev.side}:${ev.t}`, 0);
         // PAPER shadow: the system's own filter, one per day, nothing sent to any broker.

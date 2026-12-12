@@ -100,7 +100,8 @@ for (const [day, ticks] of Object.entries(days)) {
 // ---- report
 const R = rows;
 const stat = (rs: any[]) => { const n = rs.length; if (!n) return 'n=0'; const w = rs.filter(r => r.result === 'TARGET').length; const pts = rs.reduce((s, r) => s + r.pts, 0); return `n=${n} target ${Math.round(100 * w / n)}% pts ${Math.round(pts)} avg ${(pts / n).toFixed(1)}`; };
-const aligned = (r: any) => r.vsOpen > 0 && (r.breadth === null || r.breadth >= -5) && r.trend >= 0 && r.time < '11:30';
+// services/wallDecision.ts: no time cutoff; from 11:30 the 5-min trend must step with the trade; writers not pulling out
+const aligned = (r: any) => r.vsOpen > 0 && (r.breadth === null || r.breadth >= -5) && (r.time < '11:30' ? r.trend >= 0 : r.trend > 0) && (r.defended === null || r.defended >= 0);
 const dayList = [...new Set(R.map(r => r.day))].sort();
 const half = Math.ceil(dayList.length / 2);
 const first = new Set(dayList.slice(0, half)), second = new Set(dayList.slice(half));

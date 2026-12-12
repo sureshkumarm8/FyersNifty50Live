@@ -63,3 +63,15 @@ Today on the panel: 5 "Confirmed" signals, 2 won, ≈0 pts. Replayed variants ov
 Rejected: 30-min direction instead of the open (all day: 52%, 43% on the last 5 days); skipping entries > 15 pts from the wall (no better; the 10–15 pt group is the worst, 38%); stop capped at 20 (mixed between halves).
 
 **Changed:** "room under 30" and "this side failed in the last 15 min" are now warnings on the card, not blockers. Chosen after seeing all the days, so watch it on the next sessions.
+
+## Update — 2026-12-10 (12 sessions, 334 confirmations)
+
+**11:30 cutoff removed.** With no cutoff at all, afternoon confirmations lost (52% profitable, −27 pts, n=27). Now, from 11:30 the last three 5-min closes must step *with* the trade (before 11:30 "not against" is enough). Result: 61 signals, 75% profitable, 67% full target, +647 pts (cutoff version: 54 signals, +596). First half +385, second half +263.
+
+**Exit unchanged, now shown:** target +30 (capped 5 short of the next wall), stop wall ∓ 5, and a time exit 60 min after the confirmation, now shown on the plan. Tested and worse: targets 20 / 25 / 35, exits at 30 / 45 / 90 / 180 min, break-even at +15, trailing 12, half off at +15.
+
+**Mid-day reversals (12-09) not fixed.** "Open OR 60-min move" and "mid of the day's range" variants added losers; the 12-09 reversal longs also had breadth against them. No rule found yet.
+
+## Update — 2026-12-12: 30-pt stop cap
+
+The stop is now the nearer of wall ∓ 5 and 30 pts from the entry (`maxRiskPts` in services/wallSetup.ts). 13 days, 67 confirmed signals: +763 pts (was +745), worst loss −30 (was −56). One trade a day: 11 of 12 days won, +248 pts. Skipping far entries instead was worse (25–35 pts from the wall is the best bucket, 88%). Loosening the after-11:30 trend rule was also tested and is worse (+709); kept.

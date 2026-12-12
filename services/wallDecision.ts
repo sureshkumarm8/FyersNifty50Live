@@ -19,11 +19,19 @@
  *   failed   this side's wall failed in the last 15 min
  *
  * DAY ALIGNMENT (2026-12-08 research, 251 confirmations over 10 sessions 11-18..12-08):
- * a confirmation only counts when it is with the day. All four must hold:
+ * a confirmation only counts when it is with the day. All three must hold:
  *   open     price on the trade's side of the day's open
  *   breadth  advancers - decliners not against the trade by more than 5
- *   trend    the last three completed 5-min closes not stepping against it
- *   early    before 11:30
+ *   trend    the last three completed 5-min closes not stepping against it;
+ *            from 11:30 on they must step WITH it (PM_TREND_FROM_MIN)
+ * 2026-12-10: the old "before 11:30" cutoff is gone. With no cutoff at all the
+ * afternoon confirmations lost (52% target, -27 pts, n=27, 12 days); requiring the
+ * 5-min trend to step with the trade after 11:30 kept 7 of them (71%, +52) and took
+ * the whole rule to 75% / +647 pts (n=61) vs 76% / +596 (n=54) with the cutoff,
+ * holding on both halves of the days.
+ * EXIT: target +30 (capped 5 short of the next wall), stop wall -/+5, and out after
+ * TIME_EXIT_MS (60 min) if neither is hit - the replay's exit. 30/45/90/180 min,
+ * targets 20/25/35, break-even, trailing and half-off exits all did worse.
  * Chosen on 11-18..11-27 (71-76% target, n=29-35) and checked untouched on 12-01..12-08
  * (76-80%, n=15-17); one trade a day: 8 of 9 days won, +160 pts vs 7 of 10, +102 for
  * every first confirmation. Small samples: a strong filter, not a guarantee.
@@ -38,7 +46,7 @@ import { DEFAULT_SETUP_PARAMS, plan as setupPlan, type SetupEvent, type SetupPar
 export type Verdict = 'GO' | 'READY' | 'WATCH' | 'AVOID' | 'NONE';
 
 export interface DecisionCheck {
-  id: 'open' | 'breadth' | 'trend' | 'early' | 'defended' | 'room' | 'flow' | 'wall' | 'fresh';
+  id: 'open' | 'breadth' | 'trend' | 'defended' | 'room' | 'flow' | 'wall' | 'fresh';
   label: string;
   /** true = for the trade, false = against, null = unknown/neutral */
   ok: boolean | null;
@@ -68,7 +76,9 @@ export interface SideDecision {
   blockers: string[];
   /** Shown as cautions; they do not change the verdict. */
   warnings: string[];
-  /** All four day-alignment checks pass (open, breadth, trend, early). */
+  /** When to take whatever is there if neither target nor stop is hit (GO only). */
+  timeExitAt: number | null;
+  /** All three day-alignment checks pass (open, breadth, trend). */
   dayAligned: boolean;
 }
 
@@ -86,11 +96,13 @@ export interface SideInput {
   params?: SetupParams;
 }
 
-/** Latest time a confirmation counts (IST minutes): 11:30. */
-export const ALIGN_UNTIL_MIN = 11 * 60 + 30;
+/** From this IST minute (11:30) the 5-min trend must step with the trade, not just not against it. */
+export const PM_TREND_FROM_MIN = 11 * 60 + 30;
+/** Exit a confirmed trade this long after the confirming bar if neither target nor stop is hit. */
+export const TIME_EXIT_MS = 60 * 60_000;
 const istMinutes = (t: number) => { const [h, m] = new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }).split(':').map(Number); return h * 60 + m; };
 
-/** The four day-alignment checks for one side (see the header). Pure. */
+/** The three day-alignment checks for one side (see the header). Pure. */
 export function dayAlignment(side: Side, now: number, spot: number | null, day: SideInput['day']): DecisionCheck[] {
   const sign = side === 'LONG' ? 1 : -1;
   const open = day?.open ?? null;
@@ -99,16 +111,16 @@ export function dayAlignment(side: Side, now: number, spot: number | null, day: 
   const c = day?.fiveMinCloses?.slice(-3) ?? [];
   const step = c.length < 3 ? 0 : c[2] > c[1] && c[1] > c[0] ? 1 : c[2] < c[1] && c[1] < c[0] ? -1 : 0;
   const trend = step * sign;
-  const m = istMinutes(now);
-  const hhmm = (x: number) => `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+  const pm = istMinutes(now) >= PM_TREND_FROM_MIN;
+  const trendOk = c.length < 3 ? null : pm ? trend > 0 : trend >= 0;
   return [
     { id: 'open', label: 'With the open', ok: vsOpen === null ? null : vsOpen > 0,
       detail: vsOpen === null ? 'No open price yet.' : `${Math.abs(Math.round(vsOpen))} pts ${vsOpen > 0 ? (side === 'LONG' ? 'above' : 'below') : (side === 'LONG' ? 'below' : 'above')} the open (${Math.round(open!)})` },
     { id: 'breadth', label: 'Breadth not against', ok: breadth === null ? null : breadth >= -5,
       detail: breadth === null ? 'No breadth yet.' : `${day!.adv} up / ${day!.dec} down` },
-    { id: 'trend', label: '5-min trend not against', ok: c.length < 3 ? null : trend >= 0,
-      detail: c.length < 3 ? 'Fewer than three 5-min bars yet.' : `5-min closes ${c.map(v => Math.round(v)).join(' → ')}` },
-    { id: 'early', label: 'Before 11:30', ok: m < ALIGN_UNTIL_MIN, detail: m < ALIGN_UNTIL_MIN ? `${hhmm(ALIGN_UNTIL_MIN - m)} left` : 'After 11:30 the edge was not there in the replay.' }
+    { id: 'trend', label: pm ? '5-min trend with you' : '5-min trend not against', ok: trendOk,
+      detail: (c.length < 3 ? 'Fewer than three 5-min bars yet.' : `5-min closes ${c.map(v => Math.round(v)).join(' → ')}`)
+        + (pm ? ' · after 11:30 the closes must step with the trade' : '') }
   ];
 }
 
@@ -182,8 +194,11 @@ export function sideDecision(x: SideInput): SideDecision {
   }
   const align = dayAlignment(x.side, x.now, x.spot, x.day ?? null);
   checks.unshift(...align);
-  // unknown breadth/trend count as "not against" (as in the replay); open and time must be known and pass
-  const dayAligned = align.every(c => (c.id === 'open' || c.id === 'early') ? c.ok === true : c.ok !== false);
+  // unknown breadth/trend count as "not against" (as in the replay); the open must be known and pass;
+  // after 11:30 the trend must be known and with the trade
+  const pmNow = istMinutes(x.now) >= PM_TREND_FROM_MIN;
+  const mustBeTrue = (c: DecisionCheck) => c.id === 'open' || (pmNow && c.id === 'trend');
+  const dayAligned = align.every(c => mustBeTrue(c) ? c.ok === true : c.ok !== false);
   const forCount = checks.filter(c => c.ok === true).length;
   const againstCount = checks.filter(c => c.ok === false).length;
 
@@ -194,7 +209,7 @@ export function sideDecision(x: SideInput): SideDecision {
   if (wallOIChangePct !== null && wallOIChangePct < 0) blockers.push('writers pulling out');
   const ctxAgainst = x.context?.against ?? 0;
   if (ctxAgainst >= 3) blockers.push(`${ctxAgainst} of 5 market checks against`);
-  if (!dayAligned) blockers.push(`not with the day (${align.filter(c => c.ok === false || ((c.id === 'open' || c.id === 'early') && c.ok !== true)).map(c => c.label.toLowerCase()).join(', ')})`);
+  if (!dayAligned) blockers.push(`not with the day (${align.filter(c => c.ok === false || (mustBeTrue(c) && c.ok !== true)).map(c => c.label.toLowerCase()).join(', ')})`);
   if (lastFail && x.now - doneAt(lastFail) <= RECENT_FAIL_MS) warnings.push(`this side's wall failed at ${new Date(lastFail.t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}`);
 
   // --- verdict
@@ -242,6 +257,7 @@ export function sideDecision(x: SideInput): SideDecision {
     side: x.side, verdict, headline, sub, stage, wall, distToWall, wallOILakh, wallOIChangePct,
     trigger, distToTrigger, plan: verdict === 'GO' || verdict === 'READY' || (verdict === 'AVOID' && (freshConfirm || trigger !== null)) ? thePlan : null,
     confirmedAt: freshConfirm ? doneAt(freshConfirm) : null,
+    timeExitAt: freshConfirm ? doneAt(freshConfirm) + TIME_EXIT_MS : null,
     checks, forCount, againstCount, blockers, warnings, dayAligned
   };
 }

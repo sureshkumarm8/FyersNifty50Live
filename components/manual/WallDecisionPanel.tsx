@@ -106,13 +106,17 @@ const Side: React.FC<{ d: SideDecision; closed: boolean }> = ({ d, closed }) => 
           ))}
           <div className="col-span-4 -mt-0.5 text-left text-[10px] text-slate-500">
             risk {fmt(d.plan.risk, 1)} · reward {fmt(d.plan.reward, 1)} pts{d.plan.targetCapped ? ' · target capped 5 pts before the next wall' : ''}
+            {d.plan.stopCapped ? <span title="The entry is far from the wall, so wall - 5 would risk more than 30 pts. The stop is 30 pts from the entry instead (13-day backtest: same profit, worst loss -30 instead of -56)."> · <b className="text-[#fab219]">stop capped at 30</b> (wall − 5 = {fmt(d.plan.wall - (d.plan.side === 'LONG' ? 5 : -5))})</span> : null}
+            {' · '}<span className="text-slate-400" title="If neither target nor stop is hit within 60 min of the confirmation, exit at market. This is the exit the replay was measured with.">
+              {d.timeExitAt ? <>time exit <b className="text-slate-200">{new Date(d.timeExitAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}</b></> : 'time exit 60 min after the confirm'}
+            </span>
           </div>
         </div>
       )}
 
-      {/* with the day? — the four checks the 12-08 replay found decisive */}
+      {/* with the day? — the three checks the replay found decisive */}
       {(() => {
-        const ALIGN = ['open', 'breadth', 'trend', 'early'];
+        const ALIGN = ['open', 'breadth', 'trend'];
         const align = d.checks.filter(c => ALIGN.includes(c.id));
         const rest = d.checks.filter(c => !ALIGN.includes(c.id));
         const chip = (c: typeof d.checks[number]) => (
@@ -128,7 +132,7 @@ const Side: React.FC<{ d: SideDecision; closed: boolean }> = ({ d, closed }) => 
                 <span className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-300">With the day?</span>
                 {!closed && (
                   <span className={`text-[11px] font-black ${d.dayAligned ? 'text-[#4ade80]' : 'text-[#f87171]'}`}
-                    title="A confirmation only counts when all four hold. 12-08 replay over 10 sessions: 76-80% target on days it had never seen, vs 44% for every confirmation. Small sample: a strong filter, not a guarantee.">
+                    title="A confirmation only counts when all three hold (after 11:30 the 5-min closes must step with the trade). Replay over 12 sessions: 75% target, +647 pts, vs 48% for every confirmation. Small sample: a strong filter, not a guarantee.">
                     {d.dayAligned ? '✓ yes · counts' : '✕ no · does not count'}
                   </span>
                 )}
