@@ -27,12 +27,13 @@ import { quotesFromSession } from './services/lastSession';
 
 /** IndexedDB meta key for the last live market screen (shown after hours, never pulled). */
 const LAST_SCREEN_KEY = 'last_market_screen';
-import { scheduleBackground } from './services/heartbeat';
+import { onHeartbeat, scheduleBackground } from './services/heartbeat';
 import { lifecycleManager } from './services/lifecycleManager';
 import { downloadCSV } from './services/csv';
 import { computeOiWalls } from './services/oiWalls';
 import { getMarketTimeInfo, formatDelay } from './utils/marketTime';
 import ManualTrading from './components/manual/ManualTrading';
+import { LiveTick, mergeTicks } from './services/liveTicks';
 import { CopilotToasts } from './components/ops/CopilotPanel';
 import { apiCallTracker, APIStats, callAI } from './services/aiProvider';
 import { istMinutesOf } from './services/sniperEngine';
@@ -136,6 +137,21 @@ const App: React.FC = () => {
   
   // Data States
   const [historyLog, setHistoryLog] = useState<MarketSnapshot[]>([]);
+  // Every beat of today (not one per minute) for the Manual tab's wall machine; see services/liveTicks.ts.
+  const [liveTicks, setLiveTicks] = useState<LiveTick[]>([]);
+  // Seed it once from the server's tick record, so a reload mid-session keeps full resolution.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/ops/ticks', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (cancelled || !j || !Array.isArray(j.ticks) || j.ticks.length === 0) return;
+        setLiveTicks(prev => mergeTicks(prev, j.ticks));
+        console.log(`💾 Restored ${j.ticks.length} tick(s) for today from the server`);
+      })
+      .catch(() => { /* no ops server (deployed build): live ticks start from now */ });
+    return () => { cancelled = true; };
+  }, []);
   const premarketHistory = useMemo(() => {
     const now = Date.now();
     const rows = historyLog.filter(s => Number.isFinite(s.timestamp) && s.timestamp! <= now && isTodayIST(s.timestamp!))
@@ -173,12 +189,16 @@ const App: React.FC = () => {
   // Nifty50Ops state bridge: one tab posts a read-only snapshot every 5 s so
   // the server-side agent and watchdog can see this tab (services/opsState.ts).
   const opsLiveRef = useRef<LiveInputs>({ spot: null, lastQuoteAt: null, source: null });
+  // How long the last fetch cycle took (ms), for the ops snapshot and the console.
+  const lastCycleMsRef = useRef<number | null>(null);
   opsLiveRef.current = {
     spot: niftyLtp,
     lastQuoteAt: lastUpdated || null,
     source: credentials.dataProvider ?? 'paytm',
     quoteAt: historyLog[0]?.timestamp ?? null,
     oiLadder: historyLog[0]?.oiLadder ?? null,
+    refreshMs: credentials.refreshInterval || 60000,
+    cycleMs: lastCycleMsRef.current,
     pulse: historyLog[0] ? {
       adv: historyLog[0].adv ?? null, dec: historyLog[0].dec ?? null,
       pcr: historyLog[0].pcr ?? null, sent: historyLog[0].overallSent ?? null,
@@ -231,6 +251,13 @@ const App: React.FC = () => {
   // These refs let a watchdog see a stalled cycle and restart it in place.
   const refreshInFlightRef = useRef(false);
   const refreshStartedAtRef = useRef(0);
+  // A tick that arrived while a cycle was still running. The cycle starts the next one
+  // as soon as it ends, instead of the feed waiting a whole extra interval (a 12 s cycle
+  // on a 10 s setting used to give 20 s data).
+  const refreshPendingRef = useRef(false);
+  // Spot of the last good beat: the option chain's strikes (ATM ±1000) are picked from it,
+  // so the chain can be fetched in parallel with the stocks and the index.
+  const lastChainSpotRef = useRef(0);
   const lastUpdatedRef = useRef(Date.now());
 
   // --- 1. Database Hydration & Config Loading (On Mount) ---
@@ -1186,7 +1213,8 @@ const App: React.FC = () => {
     if (refreshInFlightRef.current) {
       const age = Date.now() - refreshStartedAtRef.current;
       if (age < Math.max(cycleInterval * 2, 45000)) {
-        console.warn(`⏭️ [Refresh] Previous cycle still running (${Math.round(age / 1000)}s) — skipping this tick.`);
+        console.warn(`⏭️ [Refresh] Previous cycle still running (${Math.round(age / 1000)}s) — it will start the next one when it ends.`);
+        refreshPendingRef.current = true;
         return;
       }
       console.warn(`🧹 [Refresh] Previous cycle wedged for ${Math.round(age / 1000)}s — forcing a new one.`);
@@ -1268,6 +1296,8 @@ const App: React.FC = () => {
       let niftyLtpVal = 0;
       // When the price came from the Redis cache, its own time; otherwise now.
       let dataAsOf = Date.now();
+      // The live option chain fetched in this cycle (fast mode), so it is not fetched twice.
+      let cycleOptions: FyersQuote[] | null = null;
       
       console.log(`📊 [App] Starting data fetch - Provider: ${credentials.dataProvider}`);
       
@@ -1283,10 +1313,20 @@ const App: React.FC = () => {
         if (useLiveData) {
           console.log('🚀 [PayTM] Fast refresh mode - fetching LIVE data...');
           
-          const [liveStocks, liveNiftyLTP] = await Promise.all([
+          // Stocks, index and option chain in ONE round of parallel requests. The chain used
+          // to wait for the index, then was fetched a second time further down, so a cycle
+          // was three PayTM round-trips back to back. Strikes come from the last beat's spot
+          // (the band is ATM ±1000 pts); on the first beat there is none, so it waits.
+          const chainSpot = lastChainSpotRef.current;
+          const tFetch = performance.now();
+          const [liveStocks, liveNiftyLTP, earlyOptions] = await Promise.all([
             fetchPayTMStocks(credentials),
-            fetchNiftyIndexLTP(credentials)
+            fetchNiftyIndexLTP(credentials),
+            chainSpot > 0
+              ? fetchPayTMOptions(chainSpot, credentials).catch(err => { console.warn('[PayTM] Parallel options fetch failed:', err?.message ?? err); return null; })
+              : Promise.resolve(null)
           ]);
+          console.log(`⏱️ [PayTM] stocks+index${earlyOptions ? '+options' : ''} in ${Math.round(performance.now() - tFetch)} ms`);
           
           stockData = liveStocks;
           niftyLtpVal = liveNiftyLTP;
@@ -1300,9 +1340,21 @@ const App: React.FC = () => {
           
           // Fetch and cache options
           let optionsData: any[] = [];
-          if (niftyLtpVal > 0) {
+          if (earlyOptions && earlyOptions.length > 0 && Math.abs(niftyLtpVal - chainSpot) < 200) {
+            optionsData = earlyOptions;
+            cycleOptions = earlyOptions;
+            window.__PAYTM_OPTIONS_CACHE__ = optionsData;
+            console.log(`✅ [PayTM] LIVE: ${optionsData.length} options (parallel)`);
+            if (Object.keys(initialOptionsRef.current).length === 0) {
+              optionsData.forEach(opt => {
+                initialOptionsRef.current[opt.symbol] = opt;
+                prevOptionsRef.current[opt.symbol] = opt;
+              });
+            }
+          } else if (niftyLtpVal > 0) {
             try {
               optionsData = await fetchPayTMOptions(niftyLtpVal, credentials);
+              cycleOptions = optionsData;
               console.log(`✅ [PayTM] LIVE: ${optionsData.length} options`);
               window.__PAYTM_OPTIONS_CACHE__ = optionsData;
               
@@ -1500,7 +1552,7 @@ const App: React.FC = () => {
       // "No Nifty price yet" even though the History view still shows continuous
       // data. Keep the last good price and let the momentum guard's snapshot
       // freshness check (90s) govern staleness instead.
-      if (niftyLtpVal > 0) { setNiftyLtp(niftyLtpVal); setMarketAsOf(dataAsOf); }
+      if (niftyLtpVal > 0) { setNiftyLtp(niftyLtpVal); setMarketAsOf(dataAsOf); lastChainSpotRef.current = niftyLtpVal; }
 
       // Anchor each stock's baseline independently, at the first beat at/after
       // 09:17 where that symbol's own book has depth on both sides. Symbols
@@ -1548,7 +1600,10 @@ const App: React.FC = () => {
             // In standard mode (>= 60s), use Redis cache
             const shouldFetchLiveOptions = credentials.paytmAccessToken && (credentials.refreshInterval || 60000) < 60000;
             
-            if (shouldFetchLiveOptions) {
+            if (shouldFetchLiveOptions && cycleOptions && cycleOptions.length > 0) {
+              // Already fetched live earlier in this cycle; do not pay for a second round-trip.
+              rawOptions = cycleOptions;
+            } else if (shouldFetchLiveOptions) {
               // Fast refresh: Fetch LIVE options every time
               console.log(`[App] Fast refresh mode - fetching LIVE options for Nifty: ${niftyLtpVal}`);
               try {
@@ -1765,6 +1820,9 @@ const App: React.FC = () => {
               // server-stamped (cron) snapshots, or the momentum guard sees
               // duplicate/out-of-order timestamps and refuses to trade.
               setHistoryLog(prev => mergeSnapshots([snapshot], prev));
+              // ...and every beat, uncollapsed, for the Manual tab's 1-minute bars.
+              const tick: LiveTick = { t: snapshot.timestamp!, spot: niftyLtpVal, oiLadder: snapshot.oiLadder ?? null };
+              setLiveTicks(prev => mergeTicks([tick], prev.length && !isTodayIST(prev[prev.length - 1].t) ? [] : prev));
           }
       }
 
@@ -1782,6 +1840,20 @@ const App: React.FC = () => {
     } finally {
       refreshInFlightRef.current = false;
       setIsLoading(false);
+      const cycleMs = Date.now() - refreshStartedAtRef.current;
+      lastCycleMsRef.current = cycleMs;
+      const setting = credentials.refreshInterval || 60000;
+      console.log(`⏱️ [Refresh] cycle took ${(cycleMs / 1000).toFixed(1)} s (setting ${setting / 1000} s)${cycleMs > setting ? ' - longer than the setting, data will lag' : ''}`);
+      // A tick was skipped while this cycle ran: start the next one now rather than a
+      // full interval later. Never back-to-back faster than the setting.
+      if (refreshPendingRef.current) {
+        refreshPendingRef.current = false;
+        // Worker heartbeat, not setTimeout: main-thread timers are throttled in a hidden tab.
+        const due = refreshStartedAtRef.current + setting;
+        const off = onHeartbeat(() => {
+          if (Date.now() >= due) { off(); refreshDataRef.current?.(); }
+        });
+      }
     }
   // `historyLog` is deliberately absent: nothing here reads it any more (the
   // append is unconditional and mergeSnapshots owns the one-row-per-minute
@@ -2388,7 +2460,7 @@ const App: React.FC = () => {
 
         {viewMode === 'manual' && (
             <div className="flex flex-col h-full overflow-hidden">
-                <ManualTrading historyLog={historyLog || []} niftyLtp={niftyLtp} />
+                <ManualTrading historyLog={historyLog || []} liveTicks={liveTicks} niftyLtp={niftyLtp} />
             </div>
         )}
 

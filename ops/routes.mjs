@@ -6,6 +6,7 @@
  *   GET  /api/ops/state    { snapshot, ageSec, stale }
  *   POST /api/ops/agent-note  { title, message } — the app reports what it did on its own (autopilot)
  *   GET  /api/ops/manual-record  the trader's own trades (scalping-journal.md + Manual tab saves)
+ *   GET  /api/ops/ticks    today's ticks {t, spot, oiLadder} (?since=ms), every reading for the Manual tab
  *   GET  /api/ops/copilot  live co-pilot: walls, setup stages, in-app alerts, PAPER shadow, watched trade
  *   GET  /api/ops/health   deterministic health checks, no LLM
  *   GET  /api/ops/events   timeline: daemon runs, notifications, alerts, answers (?since=ms)
@@ -125,6 +126,11 @@ export async function handleOpsRoute(req, res, reqUrl, { port }) {
 
     if (path === '/api/ops/manual-record' && req.method === 'GET') {
       return json(res, 200, { trades: manualRecord() });
+    }
+
+    if (path === '/api/ops/ticks' && req.method === 'GET') {
+      const since = Number(reqUrl.searchParams.get('since')) || 0;
+      return json(res, 200, copilot.tickList(since));
     }
 
     if (path === '/api/ops/copilot' && req.method === 'GET') {
