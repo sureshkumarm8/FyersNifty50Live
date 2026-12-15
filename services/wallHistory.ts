@@ -18,6 +18,13 @@ export interface WallHistoryRow {
   long: Stage;
   short: Stage;
   events: SetupEvent[];
+  /**
+   * The panel's verdict on each confirmation this bar produced, read at the moment it
+   * confirmed: allowed = GO, otherwise blocked (AVOID) with the blockers. Lets the chart
+   * tell a confirmation the panel took apart from one it blocked (2026-12-14: two LONGs
+   * against a falling day were drawn the same as a GO).
+   */
+  verdicts?: Partial<Record<'LONG' | 'SHORT', { allowed: boolean; why: string }>>;
 }
 
 /** Stage to show for one side after a bar: the bar's own terminal event wins over the reset IDLE. */

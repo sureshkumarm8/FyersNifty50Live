@@ -3,7 +3,9 @@
  *
  * Top: 1-minute bars (neutral), the floor and ceiling in force each minute (dashed step
  * lines), and the setup's decisive moments: ▲ LONG confirmed off the floor, ▼ SHORT
- * confirmed off the ceiling, ✕ a wall failed. Below, on the same time axis: two lanes
+ * confirmed off the ceiling, ✕ a wall failed. A confirmation the panel blocked (AVOID) is
+ * drawn hollow and grey and labelled "blocked", so the chart never reads as a GO the panel
+ * refused (2026-12-14: two LONGs against a falling day looked like buy signals). Below, on the same time axis: two lanes
  * showing how far each side's setup had got every minute (at wall → stalling → turning →
  * confirmed). Hover any minute for its numbers. A table view lists the same events.
  *
@@ -78,11 +80,16 @@ function wallRuns(rows: WallHistoryRow[], key: 'floor' | 'ceiling', x: (i: numbe
   return d.trim();
 }
 
-const Triangle: React.FC<{ x: number; y: number; up: boolean; color: string }> = ({ x, y, up, color }) => {
+/** Solid = a confirmation the panel allowed (GO); hollow grey = one it blocked (AVOID). */
+const Triangle: React.FC<{ x: number; y: number; up: boolean; color: string; blocked?: boolean }> = ({ x, y, up, color, blocked }) => {
   const s = 6;
   const pts = up ? `${x},${y - s} ${x - s},${y + s * 0.8} ${x + s},${y + s * 0.8}` : `${x},${y + s} ${x - s},${y - s * 0.8} ${x + s},${y - s * 0.8}`;
-  return <polygon points={pts} fill={color} stroke={C.surface} strokeWidth={2} strokeLinejoin="round" />;
+  return blocked
+    ? <polygon points={pts} fill={C.surface} stroke={C.muted} strokeWidth={1.6} strokeLinejoin="round" />
+    : <polygon points={pts} fill={color} stroke={C.surface} strokeWidth={2} strokeLinejoin="round" />;
 };
+/** True when the panel blocked this confirmation (unknown verdict = not blocked, drawn as before). */
+const isBlocked = (r: WallHistoryRow, side: 'LONG' | 'SHORT') => r.verdicts?.[side]?.allowed === false;
 
 const Cross: React.FC<{ x: number; y: number; color: string }> = ({ x, y, color }) => (
   <g strokeLinecap="round">
@@ -136,7 +143,7 @@ export const WallHistory: React.FC<{
   }, [shown, active]);
   const readings = shown.length ? Math.round(shown.reduce((s, r) => s + r.n, 0) / shown.length) : null;
   const keyEvents = useMemo(
-    () => rows.flatMap(r => r.events).reverse(),
+    () => rows.flatMap(r => r.events.map(e => ({ ...e, verdict: e.stage === 'CONFIRMED' ? r.verdicts?.[e.side] : undefined }))).reverse(),
     [rows]
   );
 
@@ -190,10 +197,11 @@ export const WallHistory: React.FC<{
                   <td className="pr-3 font-semibold text-slate-200">
                     <span aria-hidden style={{ color: e.side === 'LONG' ? C.long : C.short }}>{e.stage === 'FAILED' ? '✕' : e.side === 'LONG' ? '▲' : '▼'}</span>{' '}
                     {e.side} {e.stage === 'FAILED' ? `${e.side === 'LONG' ? 'floor' : 'ceiling'} failed` : STAGE_LABEL[e.stage]}
+                    {e.verdict && <span className={`ml-1.5 text-[10px] font-bold ${e.verdict.allowed ? 'text-emerald-400' : 'text-slate-500'}`}>{e.verdict.allowed ? 'GO' : 'blocked'}</span>}
                   </td>
                   <td className="pr-3 font-mono text-slate-300">{e.wall}</td>
                   <td className="pr-3 font-mono text-slate-300">{fmt(e.spot, 1)}</td>
-                  <td className="text-slate-400">{e.note}</td>
+                  <td className="text-slate-400">{e.note}{e.verdict && !e.verdict.allowed && <span className="text-slate-500"> · {e.verdict.why}</span>}</td>
                 </tr>
               ))}
               {!keyEvents.length && <tr><td colSpan={5} className="py-3 text-slate-500">No setup activity yet today.</td></tr>}
@@ -348,8 +356,8 @@ export const WallHistory: React.FC<{
           {shown.map((r, i) => r.events.map((e, k) => {
             if (e.stage === 'CONFIRMED') {
               return e.side === 'LONG'
-                ? <Triangle key={`${i}-${k}`} x={x(i)} y={y(r.l) + 12} up color={C.long} />
-                : <Triangle key={`${i}-${k}`} x={x(i)} y={y(r.h) - 12} up={false} color={C.short} />;
+                ? <Triangle key={`${i}-${k}`} x={x(i)} y={y(r.l) + 12} up color={C.long} blocked={isBlocked(r, 'LONG')} />
+                : <Triangle key={`${i}-${k}`} x={x(i)} y={y(r.h) - 12} up={false} color={C.short} blocked={isBlocked(r, 'SHORT')} />;
             }
             if (e.stage === 'FAILED') return <Cross key={`${i}-${k}`} x={x(i)} y={y(e.wall)} color={e.side === 'LONG' ? C.long : C.short} />;
             return null;
@@ -359,12 +367,12 @@ export const WallHistory: React.FC<{
           {lastLong && !activeSide('LONG') && (() => {
             const i = shown.indexOf(lastLong);
             const tx = Math.min(x(i) + 9, M.left + plotW - 120);
-            return <text x={tx} y={y(lastLong.l) + 24} fontSize={10.5} fill={C.text} fontWeight={600} {...HALO}>LONG {lastLong.events.find(e => e.side === 'LONG' && e.stage === 'CONFIRMED')!.wall} · {hhmm(lastLong.t)}</text>;
+            return <text x={tx} y={y(lastLong.l) + 24} fontSize={10.5} fill={C.text} fontWeight={600} {...HALO}>LONG {lastLong.events.find(e => e.side === 'LONG' && e.stage === 'CONFIRMED')!.wall} · {hhmm(lastLong.t)}{isBlocked(lastLong, 'LONG') && <tspan fill={C.muted}> · blocked</tspan>}</text>;
           })()}
           {lastShort && !activeSide('SHORT') && (() => {
             const i = shown.indexOf(lastShort);
             const tx = Math.min(x(i) + 9, M.left + plotW - 120);
-            return <text x={tx} y={y(lastShort.h) - 20} fontSize={10.5} fill={C.text} fontWeight={600} {...HALO}>SHORT {lastShort.events.find(e => e.side === 'SHORT' && e.stage === 'CONFIRMED')!.wall} · {hhmm(lastShort.t)}</text>;
+            return <text x={tx} y={y(lastShort.h) - 20} fontSize={10.5} fill={C.text} fontWeight={600} {...HALO}>SHORT {lastShort.events.find(e => e.side === 'SHORT' && e.stage === 'CONFIRMED')!.wall} · {hhmm(lastShort.t)}{isBlocked(lastShort, 'SHORT') && <tspan fill={C.muted}> · blocked</tspan>}</text>;
           })()}
           {last.floor !== null && last.floor >= lo && last.floor <= hi && (
             <text x={M.left - 8} y={y(last.floor) + 3} textAnchor="end" fontSize={10} fill={C.text} {...HALO}>floor <tspan fontWeight={700}>{last.floor}</tspan></text>
@@ -409,7 +417,11 @@ export const WallHistory: React.FC<{
             </div>
             {h.events.length > 0 && (
               <div className="mt-1.5 space-y-0.5 border-t border-white/10 pt-1.5 text-slate-400">
-                {h.events.map((e, i) => <div key={i}><b className="text-slate-200">{e.side} {STAGE_LABEL[e.stage]}</b> @{e.wall} · {e.note}</div>)}
+                {h.events.map((e, i) => {
+                  const v = e.stage === 'CONFIRMED' ? h.verdicts?.[e.side] : undefined;
+                  return <div key={i}><b className="text-slate-200">{e.side} {STAGE_LABEL[e.stage]}</b> @{e.wall} · {e.note}
+                    {v && <div className={v.allowed ? 'text-emerald-400' : 'text-slate-500'}>{v.allowed ? 'panel: GO' : `panel: blocked · ${v.why}`}</div>}</div>;
+                })}
               </div>
             )}
           </div>
@@ -426,6 +438,7 @@ export const WallHistory: React.FC<{
         <span className="inline-flex items-center gap-1.5"><svg width="18" height="6"><line x1="1" x2="17" y1="3" y2="3" stroke={C.short} strokeWidth="2" strokeDasharray="5 4" /></svg>ceiling (call wall)</span>
         <span className="inline-flex items-center gap-1.5"><svg width="14" height="14"><Triangle x={7} y={7} up color={C.long} /></svg>LONG confirmed</span>
         <span className="inline-flex items-center gap-1.5"><svg width="14" height="14"><Triangle x={7} y={7} up={false} color={C.short} /></svg>SHORT confirmed</span>
+        <span className="inline-flex items-center gap-1.5"><svg width="14" height="14"><Triangle x={7} y={7} up color={C.long} blocked /></svg>confirmed but blocked by the panel (not a trade)</span>
         <span className="inline-flex items-center gap-1.5"><svg width="14" height="14"><Cross x={7} y={7} color={C.text} /></svg>wall failed</span>
         <span className="inline-flex items-center gap-1.5">
           lanes:

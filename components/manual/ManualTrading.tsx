@@ -21,7 +21,7 @@ import WallDecisionPanel from './WallDecisionPanel';
 import { sideDecision } from '../../services/wallDecision';
 import { parseOiLadder, wallContext } from '../../services/oiWalls';
 import {
-  Bar, SetupEvent, WallsAt, fiveMinuteTrend, initialSetupState, stepWallSetup, toFiveMinuteBars, toMinuteBars, trailLevel
+  Bar, SetupEvent, SetupState, WallsAt, fiveMinuteTrend, initialSetupState, stepWallSetup, toFiveMinuteBars, toMinuteBars, trailLevel
 } from '../../services/wallSetup';
 import { DEFAULT_CHARGES, Product, Side, checkTicket } from '../../services/tradeTicket';
 import {
@@ -80,6 +80,34 @@ function nextOpenLabel(now = Date.now()) {
 }
 
 /**
+ * The panel's verdict on a confirmation, as it read at the moment the bar closed: the same
+ * sideDecision the live panel runs, fed only what was known then (bars, ladders and the
+ * breadth of the latest snapshot up to `now`). GO = allowed; AVOID = blocked, with why.
+ */
+function verdictAtConfirm(
+  side: Side, now: number, spot: number, state: SetupState, events: SetupEvent[], walls: WallsAt,
+  bars: Bar[], ticks: LiveTick[], laddered: LiveTick[], historyNewestFirst: MarketSnapshot[]
+): { allowed: boolean; why: string } {
+  const dayOpen = ticks.find(t => istMin(t.t) >= 9 * 60 + 15)?.spot ?? null;
+  const fiveMinBars = toFiveMinuteBars(bars.filter(b => b.t < now)).filter(b => b.t + 300_000 <= now);
+  const snap = historyNewestFirst.find(s => typeof s.timestamp === 'number' && s.timestamp <= now && Number.isFinite(s.adv) && Number.isFinite(s.dec));
+  const adv = snap && snap.adv + snap.dec > 0 ? snap.adv : null;
+  const dec = snap && snap.adv + snap.dec > 0 ? snap.dec : null;
+  const ladderTicks = ticks.filter(t => t.t <= now);
+  const ladderNow = [...laddered].reverse().find(t => t.t <= now)?.oiLadder ?? null;
+  const d = sideDecision({
+    side, now, spot, state, events, walls, ladderNow,
+    day: { open: dayOpen, adv, dec, fiveMinCloses: fiveMinBars.slice(-3).map(b => b.c) },
+    context: entryContext({
+      side, now, spot, dayOpen, fiveMinBars, ladderTicks,
+      supportWall: side === 'LONG' ? walls.floor ?? null : walls.ceiling ?? null,
+      events, adv, dec
+    })
+  });
+  return { allowed: d.verdict === 'GO', why: d.verdict === 'GO' ? 'panel said GO' : d.blockers.join(' · ') || 'blocked' };
+}
+
+/**
  * Runs the wall-setup machine over today's prices. Pure function of its inputs.
  * Bars come from every live tick (liveTicks), not just the one-per-minute history rows:
  * a bar from a single reading has no real high/low, so a dip through a wall inside the
@@ -118,7 +146,13 @@ function runSetup(historyNewestFirst: MarketSnapshot[], liveTicks: LiveTick[] = 
     walls = w;
     const ev = stepWallSetup(state, b, w);
     events.push(...ev);
-    rows.push(historyRow(b, w, state, ev));
+    const row = historyRow(b, w, state, ev);
+    for (const e of ev) {
+      if (e.stage !== 'CONFIRMED') continue;
+      const v = verdictAtConfirm(e.side, b.t + 60_000, e.spot, state, events, w, bars, ticks, laddered, historyNewestFirst);
+      row.verdicts = { ...row.verdicts, [e.side]: v };
+    }
+    rows.push(row);
   }
   const fives = toFiveMinuteBars(bars).filter(b => b.t + 300_000 <= currentMinute);
   return { state, events, rows, walls, bars, trend: fiveMinuteTrend(fives), ticks, hasLadder: laddered.length > 0, lastLadder: laddered[laddered.length - 1]?.oiLadder ?? null };
