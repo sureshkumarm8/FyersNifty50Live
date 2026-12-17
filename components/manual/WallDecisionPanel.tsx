@@ -141,7 +141,7 @@ const Side: React.FC<{ d: SideDecision; closed: boolean }> = ({ d, closed }) => 
             </div>
             <div className="mt-2 flex flex-wrap gap-1">{rest.map(chip)}</div>
             <div className="mt-1.5 text-[10px] text-slate-500">
-              {d.forCount} for · {d.againstCount} against{d.blockers.length ? <> · <span className="cursor-help text-[#fca5a5]" title="Not confirmed when: not with the day, writers pulling out of this wall, or 3+ market checks against.">blocked: {d.blockers.join(', ')}</span></> : null}
+              {d.forCount} for · {d.againstCount} against{d.blockers.length ? <> · <span className="cursor-help text-[#fca5a5]" title="Not confirmed when: not with the day, writers pulling out of this wall, 3+ market checks against, or the confirming bar is outside 09:20–14:45 (the only window the replay tested).">blocked: {d.blockers.join(', ')}</span></> : null}
             </div>
             {!closed && d.warnings.length > 0 && (
               <div className="mt-1 text-[10.5px] text-[#fab219]" title="Cautions only: in the 10-day replay these removed more winners than losers, so they no longer block a confirmation.">
