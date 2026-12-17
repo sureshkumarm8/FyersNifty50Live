@@ -12,14 +12,14 @@ const ladder = '25600:112.0/20.0;25650:30.0/40.0;25700:25.0/97.0';
 /** A day that is with the LONG: price above the open, breadth up, 5-min closes rising. */
 const upDay = { open: 25580, adv: 32, dec: 16, fiveMinCloses: [25590, 25598, 25605] };
 
-function drive(closes: [number, number, number][], w = walls) {
+function drive(closes: [number, number, number][], w = walls, t0 = T0) {
   const state = initialSetupState();
   const events: SetupEvent[] = [];
   closes.forEach(([l, h, c], i) => {
-    const bar: Bar = { t: T0 + i * 60_000, o: c, h, l, c, n: 6 };
+    const bar: Bar = { t: t0 + i * 60_000, o: c, h, l, c, n: 6 };
     events.push(...stepWallSetup(state, bar, w));
   });
-  return { state, events, end: T0 + closes.length * 60_000 };
+  return { state, events, end: t0 + closes.length * 60_000 };
 }
 const base = (d: ReturnType<typeof drive>, now = d.end, extra: any = {}) =>
   sideDecision({ side: 'LONG', now, spot: 25612, state: d.state, events: d.events, walls, ladderNow: ladder, context: null, day: upDay, ...extra });
@@ -130,5 +130,23 @@ ok('trigger price for both sides');
   assert.deepStrictEqual(dayAlignment('SHORT', t1200, 25600, { open: 25650, adv: 8, dec: 40, fiveMinCloses: [25620, 25610, 25600] }).map(c => c.ok), [true, true, true]);
   assert.deepStrictEqual(dayAlignment('SHORT', t1200, 25600, { open: 25650, adv: 8, dec: 40, fiveMinCloses: [25600, 25610, 25600] }).map(c => c.ok), [true, true, false]);
   ok('SHORT alignment mirrors LONG; unknowns are not counted against');
+}
+// 8. tested window 09:20-14:45: a confirmation outside it is AVOID, inside it GO
+{
+  const seq: [number, number, number][] = [[25601, 25612, 25606], [25598, 25604, 25600], [25599, 25603, 25601], [25602, 25606, 25605], [25606, 25616, 25614]];
+  const at = (h: number, m: number) => Date.UTC(2026, 11, 8, h - 5, m - 30, 0); // IST h:m
+  const early = drive(seq, walls, at(9, 12)); // confirms on the 09:16 bar
+  const de = base(early);
+  assert.strictEqual(de.verdict, 'AVOID');
+  assert.ok(de.blockers.some(b => b.startsWith('outside 09:20')));
+  const edge = drive(seq, walls, at(9, 16)); // confirms on the 09:20 bar
+  assert.strictEqual(base(edge).verdict, 'GO', '09:20 bar is inside');
+  const late = drive(seq, walls, at(14, 42)); // confirms on the 14:46 bar
+  assert.ok(base(late, late.end, { day: { ...upDay, fiveMinCloses: [25590, 25598, 25605] } }).blockers.some(b => b.startsWith('outside 09:20')));
+  const lastIn = drive(seq, walls, at(14, 41)); // confirms on the 14:45 bar
+  assert.ok(!base(lastIn).blockers.some(b => b.startsWith('outside')), '14:45 bar is inside');
+  const turnEarly = drive(seq.slice(0, 4), walls, at(9, 12));
+  assert.strictEqual(base(turnEarly).verdict, 'AVOID', 'turning before 09:20 is not READY');
+  ok('confirmations outside 09:20-14:45 are blocked; the edges are inside');
 }
 console.log('wallDecision: all passed');

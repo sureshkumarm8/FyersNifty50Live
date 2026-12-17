@@ -29,6 +29,12 @@
  * 5-min trend to step with the trade after 11:30 kept 7 of them (71%, +52) and took
  * the whole rule to 75% / +647 pts (n=61) vs 76% / +596 (n=54) with the cutoff,
  * holding on both halves of the days.
+ * WINDOW (2026-12-15): a confirmation only counts when its bar starts 09:20-14:45
+ * (GO_FROM_MIN..GO_UNTIL_MIN), the window the evidence replay scores - nothing outside
+ * it was ever tested. On 12-15 the panel said GO at 09:17 (LONG off 26000, -30) while the
+ * tested rule's first trade was 09:25 SHORT +30. Do not move the start later: the
+ * 09:20-09:30 signals were 7 of 7 (15 days); starting at 09:30 cut one-a-day from
+ * 12/14 +255 to 8/14 +86.
  * EXIT: target +30 (capped 5 short of the next wall), stop wall -/+5, and out after
  * TIME_EXIT_MS (60 min) if neither is hit - the replay's exit. 30/45/90/180 min,
  * targets 20/25/35, break-even, trailing and half-off exits all did worse.
@@ -98,6 +104,11 @@ export interface SideInput {
 
 /** From this IST minute (11:30) the 5-min trend must step with the trade, not just not against it. */
 export const PM_TREND_FROM_MIN = 11 * 60 + 30;
+/** Confirmations count only when their bar starts inside this IST window (inclusive). */
+export const GO_FROM_MIN = 9 * 60 + 20;
+export const GO_UNTIL_MIN = 14 * 60 + 45;
+/** True when a bar starting at t is inside the tested window. */
+export const inGoWindow = (t: number) => { const m = istMinutes(t); return m >= GO_FROM_MIN && m <= GO_UNTIL_MIN; };
 /** Exit a confirmed trade this long after the confirming bar if neither target nor stop is hit. */
 export const TIME_EXIT_MS = 60 * 60_000;
 const istMinutes = (t: number) => { const [h, m] = new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }).split(':').map(Number); return h * 60 + m; };
@@ -210,6 +221,9 @@ export function sideDecision(x: SideInput): SideDecision {
   const ctxAgainst = x.context?.against ?? 0;
   if (ctxAgainst >= 3) blockers.push(`${ctxAgainst} of 5 market checks against`);
   if (!dayAligned) blockers.push(`not with the day (${align.filter(c => c.ok === false || (mustBeTrue(c) && c.ok !== true)).map(c => c.label.toLowerCase()).join(', ')})`);
+  // the bar that confirmed (fresh) or would confirm (turning: the bar now forming)
+  const windowBar = freshConfirm ? freshConfirm.t : stage === 'TURNING' ? Math.floor(x.now / 60_000) * 60_000 : null;
+  if (windowBar !== null && !inGoWindow(windowBar)) blockers.push('outside 09:20–14:45 (the tested window)');
   if (lastFail && x.now - doneAt(lastFail) <= RECENT_FAIL_MS) warnings.push(`this side's wall failed at ${new Date(lastFail.t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}`);
 
   // --- verdict
