@@ -24,6 +24,7 @@
     "ops:daemon": "node scripts/opsDaemon.mjs",
     "backtest:sniper": "node ml/backtest/sniperCore.mjs",
     "replay:sniper": "npx --yes tsx scripts/sniperReplay.ts",
+    "wall:model": "WALL_EXPORT=data/wallModel/confirmations.json npx --yes tsx scripts/wallEvidenceReplay.ts && npx --yes tsx scripts/wallModel.ts",
     "agent:check": "python3 -m agent.supervisor --check",
     "agent:daemon": "python3 -m agent.supervisor --daemon"
   },

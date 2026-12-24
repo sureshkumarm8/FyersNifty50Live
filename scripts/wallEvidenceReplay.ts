@@ -88,10 +88,13 @@ for (const [day, ticks] of Object.entries(days)) {
       const probe = sign * (extreme - wall); // <=3 means price really tested the wall (or wicked through)
       const tk = ticks.filter((x: any) => x.t <= t).at(-1);
       const breadth = tk && Number.isFinite(tk.adv) ? (long ? tk.adv - tk.dec : tk.dec - tk.adv) : null;
+      // largest feed gap (min) within 10 min either side of the signal: bars and outcomes built across a gap are not trustworthy
+      let gapNear = 0;
+      for (let i = ticks.length - 1; i > 0 && ticks[i - 1].t >= e.t - 10 * 60_000; i--) if (ticks[i].t <= t + 10 * 60_000) gapNear = Math.max(gapNear, (ticks[i].t - ticks[i - 1].t) / 60_000);
       const out = scorePlan(e.plan, e.t, bars, 60);
       const next15 = bars.filter(x => x.t > e.t && x.t <= e.t + 15 * 60_000);
       const held15 = !next15.some(x => sign * (x.c - wall) < -5);
-      rows.push({ day, time: m, side: e.side, wall, entry: e.plan.entry, defended: (long ? w.floorOIChangePct : w.ceilingOIChangePct) ?? null, dominance: Math.round(dominance * 100) / 100, flow: Math.round(flow * 10) / 10, trend: trend * sign, vsOpen: Math.round(sign * (b.c - open)), recentFail, probe: Math.round(probe), atWallMin: atWall ? Math.round((e.t - atWall.t) / 60000) : null, breadth, roomOk: e.plan.roomOk, result: out.result, pts: out.points, held15 });
+      rows.push({ day, time: m, side: e.side, wall, entry: e.plan.entry, defended: (long ? w.floorOIChangePct : w.ceilingOIChangePct) ?? null, dominance: Math.round(dominance * 100) / 100, flow: Math.round(flow * 10) / 10, trend: trend * sign, vsOpen: Math.round(sign * (b.c - open)), recentFail, probe: Math.round(probe), atWallMin: atWall ? Math.round((e.t - atWall.t) / 60000) : null, breadth, roomOk: e.plan.roomOk, room: e.plan.room, risk: e.plan.risk, distance: Math.round(sign * (e.plan.entry - wall) * 10) / 10, minute: Number(m.slice(0, 2)) * 60 + Number(m.slice(3, 5)), gapNear: Math.round(gapNear * 10) / 10, result: out.result, pts: out.points, held15 });
     }
   });
 }
@@ -103,6 +106,8 @@ const stat = (rs: any[]) => { const n = rs.length; if (!n) return 'n=0'; const w
 // services/wallDecision.ts: no time cutoff; from 11:30 the 5-min trend must step with the trade; writers not pulling out
 const aligned = (r: any) => r.vsOpen > 0 && (r.breadth === null || r.breadth >= -5) && (r.time < '11:30' ? r.trend >= 0 : r.trend > 0) && (r.defended === null || r.defended >= 0);
 const dayList = [...new Set(R.map(r => r.day))].sort();
+// WALL_EXPORT=<file.json>: write every confirmation (evidence + outcome + rule verdict) for scripts/wallModel.ts
+if (process.env.WALL_EXPORT) { fs.writeFileSync(process.env.WALL_EXPORT, JSON.stringify(R.map(r => ({ ...r, ruleGo: aligned(r) })), null, 1)); console.log(`exported ${R.length} confirmations to ${process.env.WALL_EXPORT}`); }
 const half = Math.ceil(dayList.length / 2);
 const first = new Set(dayList.slice(0, half)), second = new Set(dayList.slice(half));
 console.log(`days: ${dayList.join(' ')}`);

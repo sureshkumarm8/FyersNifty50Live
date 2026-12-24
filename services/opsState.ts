@@ -49,6 +49,8 @@ export interface OpsStateSnapshot {
     pulse?: MarketPulseInputs | null;
     /** The tab's refresh setting (ms), so the server judges cadence against it. */
     refreshMs?: number | null;
+    /** The exchange's Nifty open today (index quote), so a late start still knows it. */
+    dayOpen?: number | null;
   };
   engines: {
     autotrade: { mode: 'PAPER' | 'LIVE'; requestedMode: 'PAPER' | 'LIVE'; armed: boolean; killed: boolean; broker: string | null };
@@ -123,6 +125,7 @@ export interface CollectInputs {
   refreshMs?: number | null;
   /** How long the last data fetch cycle took, start to finish (ms). */
   cycleMs?: number | null;
+  dayOpen?: number | null;
 }
 
 /** Vision captures run every few minutes in session; a quarter hour without one is a gap. */
@@ -180,7 +183,8 @@ export function collectOpsState(i: CollectInputs): OpsStateSnapshot {
       quoteAt: i.quoteAt ?? null,
       oiLadder: i.oiLadder ?? null,
       pulse: i.pulse ?? null,
-      refreshMs: i.refreshMs ?? null
+      refreshMs: i.refreshMs ?? null,
+      dayOpen: i.dayOpen ?? null
     },
     engines: {
       autotrade: {
@@ -292,6 +296,7 @@ export interface LiveInputs {
   pulse?: MarketPulseInputs | null;
   refreshMs?: number | null;
   cycleMs?: number | null;
+  dayOpen?: number | null;
 }
 
 const TAB_ID = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -400,6 +405,7 @@ export function startOpsStatePublisher(getLive: () => LiveInputs): () => void {
         oiLadder: live.oiLadder ?? null,
         pulse: live.pulse ?? null,
         refreshMs: live.refreshMs ?? null,
+        dayOpen: live.dayOpen ?? null,
         cycleMs: live.cycleMs ?? null,
         storedMode: localStorage.getItem('autotrade_mode') === 'LIVE' ? 'LIVE' : 'PAPER',
         storedKilled: localStorage.getItem(`autotrade_killed_${today}`) === 'true',
