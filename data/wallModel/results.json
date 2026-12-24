@@ -1,0 +1,298 @@
+{
+ "generatedAt": "2026-12-22T03:43:16.242Z",
+ "file": "data/wallModel/confirmations.json",
+ "confirmations": 499,
+ "usedAfterGapFilter": 492,
+ "days": [
+  "2026-11-18",
+  "2026-11-19",
+  "2026-11-20",
+  "2026-11-26",
+  "2026-11-27",
+  "2026-12-01",
+  "2026-12-02",
+  "2026-12-03",
+  "2026-12-04",
+  "2026-12-08",
+  "2026-12-09",
+  "2026-12-10",
+  "2026-12-11",
+  "2026-12-14",
+  "2026-12-15",
+  "2026-12-17",
+  "2026-12-18",
+  "2026-12-21"
+ ],
+ "testDays": [
+  "2026-12-02",
+  "2026-12-03",
+  "2026-12-04",
+  "2026-12-08",
+  "2026-12-09",
+  "2026-12-10",
+  "2026-12-11",
+  "2026-12-14",
+  "2026-12-15",
+  "2026-12-17",
+  "2026-12-18",
+  "2026-12-21"
+ ],
+ "minTrainDays": 6,
+ "summary": [
+  {
+   "name": "rule (with the day)",
+   "n": 63,
+   "hit": 63,
+   "pts": 667,
+   "avg": 10.6,
+   "firstADay": "8/11",
+   "firstPts": 108,
+   "perDay": [
+    46,
+    90,
+    0,
+    46,
+    -11,
+    110,
+    120,
+    25,
+    30,
+    -40,
+    166,
+    85
+   ],
+   "worstDay": -40
+  },
+  {
+   "name": "logistic, train-picked cut",
+   "n": 172,
+   "hit": 58,
+   "pts": 520,
+   "avg": 3,
+   "firstADay": "7/12",
+   "firstPts": 43,
+   "perDay": [
+    46,
+    90,
+    -25,
+    46,
+    1,
+    -74,
+    93,
+    -10,
+    99,
+    -71,
+    131,
+    195
+   ],
+   "worstDay": -74
+  },
+  {
+   "name": "logistic, p>=0.60",
+   "n": 82,
+   "hit": 66,
+   "pts": 392,
+   "avg": 4.8,
+   "firstADay": "7/11",
+   "firstPts": 61,
+   "perDay": [
+    46,
+    90,
+    -19,
+    34,
+    -3,
+    -14,
+    -60,
+    14,
+    -29,
+    0,
+    136,
+    197
+   ],
+   "worstDay": -60
+  },
+  {
+   "name": "tree d2, train-picked cut",
+   "n": 141,
+   "hit": 61,
+   "pts": 884,
+   "avg": 6.3,
+   "firstADay": "6/12",
+   "firstPts": 26,
+   "perDay": [
+    -87,
+    60,
+    -31,
+    271,
+    -30,
+    69,
+    68,
+    -1,
+    111,
+    -15,
+    156,
+    314
+   ],
+   "worstDay": -87
+  },
+  {
+   "name": "every confirmation",
+   "n": 301,
+   "hit": 50,
+   "pts": 344,
+   "avg": 1.1,
+   "firstADay": "8/12",
+   "firstPts": 92,
+   "perDay": [
+    -247,
+    60,
+    43,
+    219,
+    128,
+    -84,
+    -21,
+    -82,
+    54,
+    -34,
+    161,
+    146
+   ],
+   "worstDay": -247
+  }
+ ],
+ "calibration": {
+  "buckets": [
+   {
+    "range": "0.0–0.4",
+    "n": 113,
+    "predicted": 29,
+    "actual": 39,
+    "pts": -58
+   },
+   {
+    "range": "0.4–0.5",
+    "n": 53,
+    "predicted": 45,
+    "actual": 36,
+    "pts": -247
+   },
+   {
+    "range": "0.5–0.6",
+    "n": 53,
+    "predicted": 55,
+    "actual": 60,
+    "pts": 257
+   },
+   {
+    "range": "0.6–0.7",
+    "n": 37,
+    "predicted": 65,
+    "actual": 68,
+    "pts": 281
+   },
+   {
+    "range": "0.7–1.0",
+    "n": 45,
+    "predicted": 76,
+    "actual": 64,
+    "pts": 112
+   }
+  ],
+  "brierLogit": 0.244,
+  "brierTree": 0.2434,
+  "brierBaseRate": 0.2523
+ },
+ "weights": [
+  {
+   "input": "vsOpen",
+   "weight": 0.44
+  },
+  {
+   "input": "room",
+   "weight": -0.39
+  },
+  {
+   "input": "atWallMin",
+   "weight": -0.37
+  },
+  {
+   "input": "dominance",
+   "weight": 0.29
+  },
+  {
+   "input": "afterNoon",
+   "weight": 0.28
+  },
+  {
+   "input": "minute",
+   "weight": -0.23
+  },
+  {
+   "input": "flow",
+   "weight": 0.19
+  },
+  {
+   "input": "recentFail",
+   "weight": -0.15
+  },
+  {
+   "input": "distance",
+   "weight": -0.15
+  },
+  {
+   "input": "breadth",
+   "weight": 0.05
+  },
+  {
+   "input": "trend5m",
+   "weight": 0.04
+  },
+  {
+   "input": "probe",
+   "weight": 0.04
+  },
+  {
+   "input": "defended",
+   "weight": -0.03
+  },
+  {
+   "input": "long",
+   "weight": -0.01
+  },
+  {
+   "input": "breadthMissing",
+   "weight": 0
+  }
+ ],
+ "tree": {
+  "name": "vsOpen",
+  "j": 1,
+  "thr": -48.5,
+  "left": {
+   "name": "atWallMin",
+   "j": 10,
+   "thr": 5.5,
+   "left": {
+    "p": 0.3681803594351733,
+    "n": 150
+   },
+   "right": {
+    "p": 0.15614538498326158,
+    "n": 49
+   }
+  },
+  "right": {
+   "name": "dominance",
+   "j": 6,
+   "thr": 0.865,
+   "left": {
+    "p": 0.4997897392767031,
+    "n": 172
+   },
+   "right": {
+    "p": 0.7314098750743605,
+    "n": 121
+   }
+  }
+ }
+}

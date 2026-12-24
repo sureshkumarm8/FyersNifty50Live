@@ -1,0 +1,991 @@
+{
+ "generatedAt": "2026-12-22T07:20:13.483Z",
+ "files": 120,
+ "daysSeen": 46,
+ "usableDays": 21,
+ "skipped": [
+  {
+   "day": "2025-12-30",
+   "reason": "feed started 09:47"
+  },
+  {
+   "day": "2026-06-05",
+   "reason": "session ends 14:00"
+  },
+  {
+   "day": "2026-09-18",
+   "reason": "feed started 09:19"
+  },
+  {
+   "day": "2026-09-21",
+   "reason": "feed started 10:26"
+  },
+  {
+   "day": "2026-09-22",
+   "reason": "feed started 09:21"
+  },
+  {
+   "day": "2026-09-24",
+   "reason": "feed started 13:04"
+  },
+  {
+   "day": "2026-09-28",
+   "reason": "feed started 10:07"
+  },
+  {
+   "day": "2026-09-29",
+   "reason": "session ends 13:03"
+  },
+  {
+   "day": "2026-09-30",
+   "reason": "feed started 12:55"
+  },
+  {
+   "day": "2026-10-01",
+   "reason": "feed started 09:23"
+  },
+  {
+   "day": "2026-10-06",
+   "reason": "feed started 09:29"
+  },
+  {
+   "day": "2026-10-07",
+   "reason": "feed started 09:23"
+  },
+  {
+   "day": "2026-10-15",
+   "reason": "feed started 09:32"
+  },
+  {
+   "day": "2026-10-19",
+   "reason": "feed started 10:03"
+  },
+  {
+   "day": "2026-10-28",
+   "reason": "feed started 12:12"
+  },
+  {
+   "day": "2026-11-06",
+   "reason": "13 market rows"
+  },
+  {
+   "day": "2026-11-27",
+   "reason": "feed started 09:25"
+  },
+  {
+   "day": "2026-12-01",
+   "reason": "feed started 09:19"
+  },
+  {
+   "day": "2026-12-03",
+   "reason": "32 market rows"
+  },
+  {
+   "day": "2026-12-10",
+   "reason": "feed started 13:08"
+  },
+  {
+   "day": "2026-12-11",
+   "reason": "feed started 14:31"
+  },
+  {
+   "day": "2026-12-15",
+   "reason": "feed started 12:24"
+  },
+  {
+   "day": "2026-12-17",
+   "reason": "feed started 09:29"
+  },
+  {
+   "day": "2026-12-18",
+   "reason": "1 market rows"
+  },
+  {
+   "day": "2026-12-21",
+   "reason": "no row near 09:25 (last 09:23)"
+  }
+ ],
+ "scoreboard": {
+  "direction": [
+   {
+    "method": "model",
+    "calls": 21,
+    "right": 14,
+    "hitPct": 67,
+    "pts": 1820
+   },
+   {
+    "method": "continuation",
+    "calls": 21,
+    "right": 9,
+    "hitPct": 43,
+    "pts": -186
+   },
+   {
+    "method": "gap",
+    "calls": 12,
+    "right": 7,
+    "hitPct": 58,
+    "pts": -276
+   },
+   {
+    "method": "majority",
+    "calls": 21,
+    "right": 16,
+    "hitPct": 76,
+    "pts": 1999
+   }
+  ],
+  "modelConfident": {
+   "calls": 21,
+   "right": 14
+  },
+  "range": {
+   "modelMAE": 50,
+   "medianMAE": 49
+  }
+ },
+ "days": [
+  {
+   "day": "2026-09-17",
+   "f": {
+    "day": "2026-09-17",
+    "p0": 23202.6,
+    "p25": 23235.4,
+    "prevClose": null,
+    "gap": null,
+    "ret10": 32.8,
+    "range10": 56,
+    "breadth25": 16,
+    "callSent10": -58.9,
+    "putSent10": -39.7,
+    "optSent10": -19.3,
+    "stockSent10": -8,
+    "pcr25": 1.018,
+    "dPcr10": -0.013
+   },
+   "o": {
+    "close": 23270.6,
+    "rest": 35.2,
+    "up": true,
+    "restHigh": 23360.35,
+    "restLow": 23214.7,
+    "restRange": 145.6
+   },
+   "pUp": 0.73,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": null,
+    "majority": "UP"
+   },
+   "range": {
+    "model": 224,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-10-13",
+   "f": {
+    "day": "2026-10-13",
+    "p0": 22330.1,
+    "p25": 22470.45,
+    "prevClose": null,
+    "gap": null,
+    "ret10": 140.4,
+    "range10": 140.4,
+    "breadth25": 34,
+    "callSent10": -97.7,
+    "putSent10": -46.6,
+    "optSent10": -51.2,
+    "stockSent10": -12.8,
+    "pcr25": 0.923,
+    "dPcr10": 0.284
+   },
+   "o": {
+    "close": 22721.95,
+    "rest": 251.5,
+    "up": true,
+    "restHigh": 22721.95,
+    "restLow": 22460.15,
+    "restRange": 261.8
+   },
+   "pUp": 0.77,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": null,
+    "majority": "UP"
+   },
+   "range": {
+    "model": 265,
+    "median": 217
+   }
+  },
+  {
+   "day": "2026-10-14",
+   "f": {
+    "day": "2026-10-14",
+    "p0": 22678.8,
+    "p25": 22708.85,
+    "prevClose": 22721.95,
+    "gap": -43.2,
+    "ret10": 30,
+    "range10": 54.8,
+    "breadth25": -24,
+    "callSent10": 0.7,
+    "putSent10": 1.6,
+    "optSent10": -0.9,
+    "stockSent10": -3.9,
+    "pcr25": 1.052,
+    "dPcr10": 0.011
+   },
+   "o": {
+    "close": 22622.7,
+    "rest": -86.1,
+    "up": false,
+    "restHigh": 22754.55,
+    "restLow": 22562.15,
+    "restRange": 192.4
+   },
+   "pUp": 0.8,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": "DOWN",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 224,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-10-16",
+   "f": {
+    "day": "2026-10-16",
+    "p0": 23021.4,
+    "p25": 22987.3,
+    "prevClose": 22997.35,
+    "gap": 24.1,
+    "ret10": -34.1,
+    "range10": 64.5,
+    "breadth25": -19,
+    "callSent10": -98,
+    "putSent10": -73,
+    "optSent10": -25,
+    "stockSent10": 8.8,
+    "pcr25": 1.012,
+    "dPcr10": -0.12
+   },
+   "o": {
+    "close": 23146.15,
+    "rest": 158.9,
+    "up": true,
+    "restHigh": 23149.25,
+    "restLow": 22917.05,
+    "restRange": 232.2
+   },
+   "pUp": 0.8,
+   "calls": {
+    "model": "UP",
+    "continuation": "DOWN",
+    "gap": "UP",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 224,
+    "median": 217
+   }
+  },
+  {
+   "day": "2026-10-22",
+   "f": {
+    "day": "2026-10-22",
+    "p0": 22614.65,
+    "p25": 22588.55,
+    "prevClose": null,
+    "gap": null,
+    "ret10": -26.1,
+    "range10": 59,
+    "breadth25": -34,
+    "callSent10": 0,
+    "putSent10": 0,
+    "optSent10": 0,
+    "stockSent10": 4.4,
+    "pcr25": null,
+    "dPcr10": null
+   },
+   "o": {
+    "close": 22687.65,
+    "rest": 99.1,
+    "up": true,
+    "restHigh": 22782.55,
+    "restLow": 22556.4,
+    "restRange": 226.1
+   },
+   "pUp": 0.69,
+   "calls": {
+    "model": "UP",
+    "continuation": "DOWN",
+    "gap": null,
+    "majority": "UP"
+   },
+   "range": {
+    "model": 218,
+    "median": 217
+   }
+  },
+  {
+   "day": "2026-10-27",
+   "f": {
+    "day": "2026-10-27",
+    "p0": 22672.6,
+    "p25": 22688.95,
+    "prevClose": null,
+    "gap": null,
+    "ret10": 16.4,
+    "range10": 39.7,
+    "breadth25": -5,
+    "callSent10": -100,
+    "putSent10": -70,
+    "optSent10": -30,
+    "stockSent10": 0.9,
+    "pcr25": 0.977,
+    "dPcr10": -0.122
+   },
+   "o": {
+    "close": 22749.75,
+    "rest": 60.8,
+    "up": true,
+    "restHigh": 22824.7,
+    "restLow": 22640,
+    "restRange": 184.7
+   },
+   "pUp": 0.8,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": null,
+    "majority": "UP"
+   },
+   "range": {
+    "model": 211,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-10-29",
+   "f": {
+    "day": "2026-10-29",
+    "p0": 22660,
+    "p25": 22715.2,
+    "prevClose": 22698.85,
+    "gap": -38.8,
+    "ret10": 55.2,
+    "range10": 68.7,
+    "breadth25": -10,
+    "callSent10": -73.9,
+    "putSent10": -46.2,
+    "optSent10": -27.7,
+    "stockSent10": -0.6,
+    "pcr25": 0.838,
+    "dPcr10": -0.049
+   },
+   "o": {
+    "close": 22936.75,
+    "rest": 221.5,
+    "up": true,
+    "restHigh": 22959.3,
+    "restLow": 22710.35,
+    "restRange": 249
+   },
+   "pUp": 0.77,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": "DOWN",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 228,
+    "median": 217
+   }
+  },
+  {
+   "day": "2026-10-30",
+   "f": {
+    "day": "2026-10-30",
+    "p0": 22961.95,
+    "p25": 22926.15,
+    "prevClose": 22936.75,
+    "gap": 25.2,
+    "ret10": -35.8,
+    "range10": 37.4,
+    "breadth25": -21,
+    "callSent10": -69.6,
+    "putSent10": -13.3,
+    "optSent10": -56.4,
+    "stockSent10": 9.2,
+    "pcr25": 1.105,
+    "dPcr10": 0.034
+   },
+   "o": {
+    "close": 23053.1,
+    "rest": 126.9,
+    "up": true,
+    "restHigh": 23113.8,
+    "restLow": 22905.85,
+    "restRange": 208
+   },
+   "pUp": 0.87,
+   "calls": {
+    "model": "UP",
+    "continuation": "DOWN",
+    "gap": "UP",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 210,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-11-03",
+   "f": {
+    "day": "2026-11-03",
+    "p0": 23515.35,
+    "p25": 23596,
+    "prevClose": null,
+    "gap": null,
+    "ret10": 80.7,
+    "range10": 80.7,
+    "breadth25": 16,
+    "callSent10": -31.7,
+    "putSent10": 38.4,
+    "optSent10": -70.1,
+    "stockSent10": -4,
+    "pcr25": 1.174,
+    "dPcr10": 0.186
+   },
+   "o": {
+    "close": 23810.85,
+    "rest": 214.8,
+    "up": true,
+    "restHigh": 23810.85,
+    "restLow": 23596,
+    "restRange": 214.8
+   },
+   "pUp": 0.87,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": null,
+    "majority": "UP"
+   },
+   "range": {
+    "model": 232,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-11-04",
+   "f": {
+    "day": "2026-11-04",
+    "p0": 23759.25,
+    "p25": 23891.3,
+    "prevClose": 23810.85,
+    "gap": -51.6,
+    "ret10": 132,
+    "range10": 139.8,
+    "breadth25": 19,
+    "callSent10": -100,
+    "putSent10": -59.7,
+    "optSent10": -40.3,
+    "stockSent10": -1.7,
+    "pcr25": 0.7,
+    "dPcr10": 0.037
+   },
+   "o": {
+    "close": 23960.6,
+    "rest": 69.3,
+    "up": true,
+    "restHigh": 23960.6,
+    "restLow": 23743.55,
+    "restRange": 217
+   },
+   "pUp": 0.77,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": "DOWN",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 297,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-11-05",
+   "f": {
+    "day": "2026-11-05",
+    "p0": 24361.9,
+    "p25": 24339.85,
+    "prevClose": 23960.6,
+    "gap": 401.3,
+    "ret10": -22.1,
+    "range10": 25.3,
+    "breadth25": -4,
+    "callSent10": -78.7,
+    "putSent10": -7.6,
+    "optSent10": -71,
+    "stockSent10": -10.1,
+    "pcr25": 0.608,
+    "dPcr10": 0.082
+   },
+   "o": {
+    "close": 24536.6,
+    "rest": 196.8,
+    "up": true,
+    "restHigh": 24577.9,
+    "restLow": 24311,
+    "restRange": 266.9
+   },
+   "pUp": 0.95,
+   "calls": {
+    "model": "UP",
+    "continuation": "DOWN",
+    "gap": "UP",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 228,
+    "median": 217
+   }
+  },
+  {
+   "day": "2026-11-11",
+   "f": {
+    "day": "2026-11-11",
+    "p0": 25318,
+    "p25": 25325.65,
+    "prevClose": null,
+    "gap": null,
+    "ret10": 7.7,
+    "range10": 65.9,
+    "breadth25": -3,
+    "callSent10": 0,
+    "putSent10": 0,
+    "optSent10": 0,
+    "stockSent10": -6.4,
+    "pcr25": null,
+    "dPcr10": null
+   },
+   "o": {
+    "close": 25255.05,
+    "rest": -70.6,
+    "up": false,
+    "restHigh": 25419.95,
+    "restLow": 25104.45,
+    "restRange": 315.5
+   },
+   "pUp": 0.78,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": null,
+    "majority": "UP"
+   },
+   "range": {
+    "model": 215,
+    "median": 217
+   }
+  },
+  {
+   "day": "2026-11-12",
+   "f": {
+    "day": "2026-11-12",
+    "p0": 25211.8,
+    "p25": 25307.35,
+    "prevClose": 25255.05,
+    "gap": -43.2,
+    "ret10": 95.5,
+    "range10": 95.5,
+    "breadth25": 25,
+    "callSent10": 6.4,
+    "putSent10": -80,
+    "optSent10": 86.3,
+    "stockSent10": 23.2,
+    "pcr25": 4.793,
+    "dPcr10": 0.561
+   },
+   "o": {
+    "close": 25299.35,
+    "rest": -8,
+    "up": false,
+    "restHigh": 25377.35,
+    "restLow": 25213.45,
+    "restRange": 163.9
+   },
+   "pUp": 0.75,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": "DOWN",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 252,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-11-13",
+   "f": {
+    "day": "2026-11-13",
+    "p0": 25123.75,
+    "p25": 25121.7,
+    "prevClose": 25299.35,
+    "gap": -175.6,
+    "ret10": -2,
+    "range10": 48.8,
+    "breadth25": 1,
+    "callSent10": -20.1,
+    "putSent10": -100,
+    "optSent10": 79.9,
+    "stockSent10": 23,
+    "pcr25": 6.971,
+    "dPcr10": 0.1
+   },
+   "o": {
+    "close": 25139.25,
+    "rest": 17.5,
+    "up": true,
+    "restHigh": 25244.65,
+    "restLow": 25055.65,
+    "restRange": 189
+   },
+   "pUp": 0.17,
+   "calls": {
+    "model": "DOWN",
+    "continuation": "DOWN",
+    "gap": "DOWN",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 245,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-11-17",
+   "f": {
+    "day": "2026-11-17",
+    "p0": 25324.4,
+    "p25": 25315.35,
+    "prevClose": null,
+    "gap": null,
+    "ret10": -9.1,
+    "range10": 39.2,
+    "breadth25": -4,
+    "callSent10": -5.5,
+    "putSent10": -8.2,
+    "optSent10": 2.7,
+    "stockSent10": 6.9,
+    "pcr25": 21.998,
+    "dPcr10": 4.663
+   },
+   "o": {
+    "close": 25387.4,
+    "rest": 72.1,
+    "up": true,
+    "restHigh": 25500.8,
+    "restLow": 25293,
+    "restRange": 207.8
+   },
+   "pUp": 0,
+   "calls": {
+    "model": "DOWN",
+    "continuation": "DOWN",
+    "gap": null,
+    "majority": "UP"
+   },
+   "range": {
+    "model": 207,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-11-18",
+   "f": {
+    "day": "2026-11-18",
+    "p0": 25312,
+    "p25": 25348.95,
+    "prevClose": 25387.4,
+    "gap": -75.4,
+    "ret10": 37,
+    "range10": 76.8,
+    "breadth25": -2,
+    "callSent10": -19.3,
+    "putSent10": -59.6,
+    "optSent10": 40.3,
+    "stockSent10": 9.4,
+    "pcr25": 4.427,
+    "dPcr10": 0.375
+   },
+   "o": {
+    "close": 25227.95,
+    "rest": -121,
+    "up": false,
+    "restHigh": 25348.95,
+    "restLow": 25146.1,
+    "restRange": 202.9
+   },
+   "pUp": 0.66,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": "DOWN",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 241,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-11-19",
+   "f": {
+    "day": "2026-11-19",
+    "p0": 25164.05,
+    "p25": 25159.4,
+    "prevClose": 25227.95,
+    "gap": -63.9,
+    "ret10": -4.6,
+    "range10": 89.7,
+    "breadth25": -28,
+    "callSent10": -63,
+    "putSent10": -58.2,
+    "optSent10": -4.7,
+    "stockSent10": -4.6,
+    "pcr25": 0.816,
+    "dPcr10": 0.02
+   },
+   "o": {
+    "close": 25514.3,
+    "rest": 354.9,
+    "up": true,
+    "restHigh": 25514.3,
+    "restLow": 25107.85,
+    "restRange": 406.5
+   },
+   "pUp": 0.66,
+   "calls": {
+    "model": "UP",
+    "continuation": "DOWN",
+    "gap": "DOWN",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 232,
+    "median": 217
+   }
+  },
+  {
+   "day": "2026-11-20",
+   "f": {
+    "day": "2026-11-20",
+    "p0": 25394.6,
+    "p25": 25446.8,
+    "prevClose": 25514.3,
+    "gap": -119.7,
+    "ret10": 52.2,
+    "range10": 85.6,
+    "breadth25": 10,
+    "callSent10": -100,
+    "putSent10": -31.6,
+    "optSent10": -68.4,
+    "stockSent10": -2,
+    "pcr25": 1.158,
+    "dPcr10": -0.033
+   },
+   "o": {
+    "close": 25784.75,
+    "rest": 338,
+    "up": true,
+    "restHigh": 25807.45,
+    "restLow": 25423.85,
+    "restRange": 383.6
+   },
+   "pUp": 0.84,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": "DOWN",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 237,
+    "median": 217
+   }
+  },
+  {
+   "day": "2026-11-26",
+   "f": {
+    "day": "2026-11-26",
+    "p0": 25840.4,
+    "p25": 25790.65,
+    "prevClose": null,
+    "gap": null,
+    "ret10": -49.7,
+    "range10": 91.5,
+    "breadth25": -26,
+    "callSent10": -75.9,
+    "putSent10": -5.3,
+    "optSent10": -70.6,
+    "stockSent10": -12.4,
+    "pcr25": 0.85,
+    "dPcr10": 0.074
+   },
+   "o": {
+    "close": 25884.5,
+    "rest": 93.8,
+    "up": true,
+    "restHigh": 25973.4,
+    "restLow": 25734.35,
+    "restRange": 239.1
+   },
+   "pUp": 0.86,
+   "calls": {
+    "model": "UP",
+    "continuation": "DOWN",
+    "gap": null,
+    "majority": "UP"
+   },
+   "range": {
+    "model": 236,
+    "median": 217
+   }
+  },
+  {
+   "day": "2026-12-02",
+   "f": {
+    "day": "2026-12-02",
+    "p0": 25754.45,
+    "p25": 25697.45,
+    "prevClose": 25893.25,
+    "gap": -138.8,
+    "ret10": -57,
+    "range10": 78.8,
+    "breadth25": -8,
+    "callSent10": -83,
+    "putSent10": -100,
+    "optSent10": 17,
+    "stockSent10": -6.3,
+    "pcr25": 1.053,
+    "dPcr10": -0.209
+   },
+   "o": {
+    "close": 25670,
+    "rest": -27.5,
+    "up": false,
+    "restHigh": 25697.45,
+    "restLow": 25537.2,
+    "restRange": 160.3
+   },
+   "pUp": 0.77,
+   "calls": {
+    "model": "UP",
+    "continuation": "DOWN",
+    "gap": "DOWN",
+    "majority": "UP"
+   },
+   "range": {
+    "model": 259,
+    "median": 226
+   }
+  },
+  {
+   "day": "2026-12-08",
+   "f": {
+    "day": "2026-12-08",
+    "p0": 25916.95,
+    "p25": 25926.9,
+    "prevClose": null,
+    "gap": null,
+    "ret10": 10,
+    "range10": 46.4,
+    "breadth25": 9,
+    "callSent10": -100,
+    "putSent10": 4.1,
+    "optSent10": -104.1,
+    "stockSent10": 12.4,
+    "pcr25": 0.974,
+    "dPcr10": -0.168
+   },
+   "o": {
+    "close": 25927.7,
+    "rest": 0.8,
+    "up": true,
+    "restHigh": 26138.5,
+    "restLow": 25910.25,
+    "restRange": 228.3
+   },
+   "pUp": 0.94,
+   "calls": {
+    "model": "UP",
+    "continuation": "UP",
+    "gap": null,
+    "majority": "UP"
+   },
+   "range": {
+    "model": 209,
+    "median": 217
+   }
+  }
+ ],
+ "model": {
+  "inputs": [
+   "ret10",
+   "gap",
+   "breadth25",
+   "optSent10",
+   "stockSent10",
+   "dPcr10"
+  ],
+  "mu": [
+   21.399999999999995,
+   -14.266666666666667,
+   -2.761904761904762,
+   -19.69047619047619,
+   1.20952380952381,
+   0.272047619047619
+  ],
+  "sd": [
+   54.396183339502436,
+   106.92253240785095,
+   18.13154252861902,
+   47.898194664874325,
+   10.076795823026131,
+   0.9973787777488825
+  ],
+  "w": [
+   -0.010520277867289242,
+   0.1806423975645973,
+   0.0005572070177502616,
+   -0.7667879916123295,
+   0.14255754801186105,
+   0.14385268552727137
+  ],
+  "b": 1.3123167709670822
+ },
+ "rangeModel": {
+  "a": 185.5147520988496,
+  "b": 0.558061733988176,
+  "c": 0.14252794954922723
+ },
+ "medianRestRange": 217,
+ "upShare": 76,
+ "note": "Leave-one-day-out on few days. A hint, not proof. Re-run after each clean session: npx tsx scripts/openingModel.ts"
+}
