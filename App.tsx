@@ -20,6 +20,7 @@ import OpeningPilot from './components/OpeningPilot';
 import OpsAgent from './components/OpsAgent';
 import { FyersCredentials, FyersQuote, SortConfig, SortField, EnrichedFyersQuote, MarketSnapshot, ViewMode, SessionHistoryMap, SessionCandle, SectorMetric, PivotPoints } from './types';
 import { fetchQuotes, getNiftyOptionSymbols, fetchYesterdayOHLC } from './services/fyersService';
+import { niftyOpenToday, rememberNiftyOpen } from './services/dayOpen';
 import { fetchPayTMStocks, fetchPayTMOptions, getNifty50SecurityIds, fetchNiftyIndexLTP, fetchPayTMFromRedis } from './services/paytmService';
 import { NIFTY50_SYMBOLS, REFRESH_OPTIONS, NIFTY_WEIGHTAGE, NIFTY_INDEX_SYMBOL, SECTOR_MAPPING } from './constants';
 import { dbService } from './services/db';
@@ -197,6 +198,7 @@ const App: React.FC = () => {
     source: credentials.dataProvider ?? 'paytm',
     quoteAt: historyLog[0]?.timestamp ?? null,
     oiLadder: historyLog[0]?.oiLadder ?? null,
+    dayOpen: niftyOpenToday(),
     refreshMs: credentials.refreshInterval || 60000,
     cycleMs: lastCycleMsRef.current,
     pulse: historyLog[0] ? {
@@ -1545,6 +1547,7 @@ const App: React.FC = () => {
         
         const indexQuote = await fetchQuotes([NIFTY_INDEX_SYMBOL], credentials);
         niftyLtpVal = indexQuote.length > 0 ? indexQuote[0].lp : 0;
+        if (indexQuote.length > 0) rememberNiftyOpen(indexQuote[0].open_price);
       }
       
       // Never overwrite a good price with 0: a single failed/partial fetch beat

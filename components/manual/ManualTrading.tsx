@@ -19,7 +19,7 @@ import { historyRow, WallHistoryRow } from '../../services/wallHistory';
 import WallHistory from './WallHistory';
 import WallDecisionPanel from './WallDecisionPanel';
 import { sideDecision } from '../../services/wallDecision';
-import { parseOiLadder, wallContext } from '../../services/oiWalls';
+import { wallContext } from '../../services/oiWalls';
 import {
   Bar, SetupEvent, SetupState, WallsAt, fiveMinuteTrend, initialSetupState, stepWallSetup, toFiveMinuteBars, toMinuteBars, trailLevel
 } from '../../services/wallSetup';
@@ -28,6 +28,8 @@ import {
   EXIT_DRIVERS, Feelings, SETUP_TYPES, journalRow, measureExcursion, missingFields, pairRoundTrips, parseExecutedOrders, rulesText, scoreRules, stopProblem
 } from '../../services/manualJournal';
 import { entryContext } from '../../services/entryContext';
+import { niftyOpenToday, resolveDayOpen } from '../../services/dayOpen';
+import { OI_WINDOWS, OiChangeRow, OiWindow, oiChange } from '../../services/oiChange';
 import { dayLock, stopGuard, WatchedTrade } from '../../services/tradeGuard';
 import { entryGate, leanWall, quickPlan } from '../../services/entryGate';
 import { deriveManualDecision, marketPhase, onTrack, RecordTrade, Tone } from '../../services/manualDecision';
@@ -88,7 +90,7 @@ function verdictAtConfirm(
   side: Side, now: number, spot: number, state: SetupState, events: SetupEvent[], walls: WallsAt,
   bars: Bar[], ticks: LiveTick[], laddered: LiveTick[], historyNewestFirst: MarketSnapshot[]
 ): { allowed: boolean; why: string } {
-  const dayOpen = ticks.find(t => istMin(t.t) >= 9 * 60 + 15)?.spot ?? null;
+  const dayOpen = resolveDayOpen(niftyOpenToday(now), ticks);
   const fiveMinBars = toFiveMinuteBars(bars.filter(b => b.t < now)).filter(b => b.t + 300_000 <= now);
   const snap = historyNewestFirst.find(s => typeof s.timestamp === 'number' && s.timestamp <= now && Number.isFinite(s.adv) && Number.isFinite(s.dec));
   const adv = snap && snap.adv + snap.dec > 0 ? snap.adv : null;
@@ -226,55 +228,109 @@ const Pill: React.FC<{ ok: boolean | null; children: React.ReactNode; title?: st
 );
 
 /** Per-strike OI around price, like the Sensibull glance, with floor/ceiling and price marked. */
-const WallMap: React.FC<{ ladder: string | null; spot: number | null; walls: WallsAt | null }> = ({ ladder, spot, walls }) => {
-  const rows = useMemo(() => {
-    const all = parseOiLadder(ladder);
-    if (!all.length || spot === null) return [];
-    const near = all.filter(r => Math.abs(r.strike - spot) <= 250).sort((a, b) => b.strike - a.strike);
-    return near;
-  }, [ladder, spot]);
+const HATCH_PUT = 'repeating-linear-gradient(135deg, rgba(16,185,129,0.85) 0 3px, rgba(16,185,129,0.35) 3px 6px)';
+const HATCH_CALL = 'repeating-linear-gradient(135deg, rgba(244,63,94,0.85) 0 3px, rgba(244,63,94,0.35) 3px 6px)';
+const lakh = (x: number) => `${(x / 1e5).toFixed(Math.abs(x) < 1e6 ? 1 : 0)}L`;
+const signedLakh = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${lakh(Math.abs(x))}`;
+
+/**
+ * One side's bar, drawn from the strike column outward like Sensibull's OI change:
+ * solid = OI held through the window, hatched = added, hollow outline = removed.
+ */
+const OiBar: React.FC<{ now: number; then: number | null; max: number; side: 'put' | 'call' }> = ({ now, then, max, side }) => {
+  const pct = (x: number) => `${(x / max) * 100}%`;
+  const solid = then === null ? now : Math.min(now, then);
+  const added = then !== null && now > then ? now - then : 0;
+  const removed = then !== null && then > now ? then - now : 0;
+  const anchor = side === 'put' ? 'right' : 'left';
+  const solidCls = side === 'put' ? 'bg-emerald-500/75' : 'bg-rose-500/75';
+  const ring = side === 'put' ? 'border-emerald-400/80' : 'border-rose-400/80';
+  return (
+    <div className={`relative h-3.5 w-full overflow-hidden ${side === 'put' ? 'rounded-l' : 'rounded-r'} bg-slate-800/40`}>
+      <div className={`absolute h-full ${solidCls}`} style={{ [anchor]: 0, width: pct(solid) }} />
+      {added > 0 && <div className="absolute h-full" style={{ [anchor]: pct(solid), width: pct(added), background: side === 'put' ? HATCH_PUT : HATCH_CALL }} />}
+      {removed > 0 && <div className={`absolute h-full border ${ring}`} style={{ [anchor]: pct(now), width: pct(removed) }} />}
+    </div>
+  );
+};
+
+const WallMap: React.FC<{ ticks: LiveTick[] | null; now: number; spot: number | null; walls: WallsAt | null }> = ({ ticks, now, spot, walls }) => {
+  const [win, setWin] = useState<OiWindow>(() => (store.get('manual_oi_window') as OiWindow) || '5m');
+  const pick = (x: OiWindow) => { setWin(x); store.set('manual_oi_window', x); };
+  const change = useMemo(() => oiChange(ticks ?? [], win, now), [ticks, win, now]);
+  const rows = useMemo(() => (spot === null ? [] : change.rows.filter(r => Math.abs(r.strike - spot) <= 250).sort((a, b) => b.strike - a.strike)), [change, spot]);
   if (!rows.length) {
     return <div className="flex h-56 items-center justify-center rounded-xl border border-dashed border-slate-800 text-[12px] text-slate-500">No OI ladder yet. The map appears with live data from 09:00.</div>;
   }
-  const max = Math.max(...rows.map(r => Math.max(r.putOI, r.callOI)), 1);
+  const max = Math.max(...rows.map(r => Math.max(r.putOI, r.callOI, r.putThen ?? 0, r.callThen ?? 0)), 1);
   const priceIdx = rows.findIndex(r => r.strike < (spot ?? 0));
+  const has = change.thenT !== null;
+  const sum = (f: (r: OiChangeRow) => number | null) => rows.reduce((a, r) => a + (f(r) ?? 0), 0);
+  const dPut = has ? sum(r => r.putThen === null ? null : r.putOI - r.putThen) : 0;
+  const dCall = has ? sum(r => r.callThen === null ? null : r.callOI - r.callThen) : 0;
+  const ageSec = change.nowT !== null ? Math.max(0, Math.round((now - change.nowT) / 1000)) : null;
   return (
-    <div className="space-y-[3px] font-mono text-[10.5px]">
-      <div className="mb-1 grid grid-cols-[1fr_64px_1fr] text-[9.5px] uppercase tracking-wider text-slate-500">
-        <span className="text-right pr-2">put OI · floor</span><span className="text-center">strike</span><span className="pl-2">call OI · ceiling</span>
+    <div className="font-mono text-[10.5px]">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5 font-sans">
+        <span className="text-[10px] text-slate-500">change over</span>
+        {OI_WINDOWS.map(o => (
+          <button key={o.id} onClick={() => pick(o.id)}
+            className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition ${win === o.id ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-500/50' : 'bg-slate-900 text-slate-400 hover:text-slate-200'}`}>{o.label}</button>
+        ))}
+        <span className="ml-auto text-[10px] text-slate-500" title="The ladder is a new snapshot about once a minute">
+          {has ? `${hhmm(change.thenT!)} → ${hhmm(change.nowT!)}` : 'no ladder that old yet'}{ageSec !== null ? ` · ${ageSec}s ago` : ''}
+        </span>
       </div>
-      {rows.map((r, i) => {
-        const isFloor = walls?.floor === r.strike, isCeil = walls?.ceiling === r.strike;
-        return (
-          <React.Fragment key={r.strike}>
-            {i === priceIdx && (
-              <div className="relative my-1 flex items-center">
-                <div className="h-px flex-1 bg-gradient-to-r from-transparent via-white/70 to-transparent" />
-                <span className="absolute left-1/2 -translate-x-1/2 rounded-full bg-white px-2 py-0.5 text-[10px] font-black text-slate-950 shadow">NIFTY {fmt(spot)}</span>
-              </div>
-            )}
-            <div className={`grid grid-cols-[1fr_64px_1fr] items-center rounded-md ${isFloor ? 'bg-emerald-500/[0.07] ring-1 ring-emerald-500/40' : isCeil ? 'bg-rose-500/[0.07] ring-1 ring-rose-500/40' : ''}`}>
-              <div className="flex justify-end pr-2">
-                <div className="relative h-3.5 w-full overflow-hidden rounded-l bg-slate-800/40">
-                  <div className="absolute right-0 h-full rounded-l bg-gradient-to-l from-emerald-500/80 to-emerald-500/30" style={{ width: `${(r.putOI / max) * 100}%` }} />
-                  <span className="absolute left-1 top-1/2 -translate-y-1/2 text-[9.5px] text-slate-400">{(r.putOI / 1e5).toFixed(0)}L</span>
+      <div className="mb-1 grid grid-cols-[1fr_64px_1fr] text-[9.5px] uppercase tracking-wider text-slate-500">
+        <span className="pr-2 text-right">put OI · floor</span><span className="text-center">strike</span><span className="pl-2">call OI · ceiling</span>
+      </div>
+      <div className="space-y-[3px]">
+        {rows.map((r, i) => {
+          const isFloor = walls?.floor === r.strike, isCeil = walls?.ceiling === r.strike;
+          const dp = has && r.putThen !== null ? r.putOI - r.putThen : null;
+          const dc = has && r.callThen !== null ? r.callOI - r.callThen : null;
+          const tip = (name: string, v: number, then: number | null, d: number | null) =>
+            `${r.strike} ${name} ${lakh(v)}${d !== null ? ` · ${signedLakh(d)} since ${hhmm(change.thenT!)} (was ${lakh(then!)})` : ''}`;
+          return (
+            <React.Fragment key={r.strike}>
+              {i === priceIdx && (
+                <div className="relative my-1 flex items-center">
+                  <div className="h-px flex-1 bg-gradient-to-r from-transparent via-white/70 to-transparent" />
+                  <span className="absolute left-1/2 -translate-x-1/2 rounded-full bg-white px-2 py-0.5 text-[10px] font-black text-slate-950 shadow">NIFTY {fmt(spot)}</span>
+                </div>
+              )}
+              <div className={`grid grid-cols-[1fr_64px_1fr] items-center rounded-md ${isFloor ? 'bg-emerald-500/[0.07] ring-1 ring-emerald-500/40' : isCeil ? 'bg-rose-500/[0.07] ring-1 ring-rose-500/40' : ''}`}>
+                <div className="flex items-center gap-1.5 pr-2" title={tip('put', r.putOI, r.putThen, dp)}>
+                  <span className="w-[86px] shrink-0 text-right text-[9.5px]">
+                    <span className="text-slate-400">{lakh(r.putOI)}</span>
+                    {dp !== null && Math.abs(dp) >= 5e3 && <span className={dp > 0 ? 'text-emerald-300' : 'text-amber-300'}> {signedLakh(dp)}</span>}
+                  </span>
+                  <OiBar now={r.putOI} then={has ? r.putThen : null} max={max} side="put" />
+                </div>
+                <div className={`text-center font-bold ${isFloor ? 'text-emerald-300' : isCeil ? 'text-rose-300' : 'text-slate-300'}`}>
+                  {r.strike}
+                  {isFloor && <div className="text-[8.5px] font-semibold tracking-wider">FLOOR {walls?.floorOIChangePct !== null && walls?.floorOIChangePct !== undefined ? `${walls.floorOIChangePct > 0 ? '+' : ''}${walls.floorOIChangePct}%` : ''}</div>}
+                  {isCeil && <div className="text-[8.5px] font-semibold tracking-wider">CEILING {walls?.ceilingOIChangePct !== null && walls?.ceilingOIChangePct !== undefined ? `${walls.ceilingOIChangePct > 0 ? '+' : ''}${walls.ceilingOIChangePct}%` : ''}</div>}
+                </div>
+                <div className="flex items-center gap-1.5 pl-2" title={tip('call', r.callOI, r.callThen, dc)}>
+                  <OiBar now={r.callOI} then={has ? r.callThen : null} max={max} side="call" />
+                  <span className="w-[86px] shrink-0 text-[9.5px]">
+                    <span className="text-slate-400">{lakh(r.callOI)}</span>
+                    {dc !== null && Math.abs(dc) >= 5e3 && <span className={dc > 0 ? 'text-rose-300' : 'text-amber-300'}> {signedLakh(dc)}</span>}
+                  </span>
                 </div>
               </div>
-              <div className={`text-center font-bold ${isFloor ? 'text-emerald-300' : isCeil ? 'text-rose-300' : 'text-slate-300'}`}>
-                {r.strike}
-                {isFloor && <div className="text-[8.5px] font-semibold tracking-wider">FLOOR {walls?.floorOIChangePct !== null && walls?.floorOIChangePct !== undefined ? `${walls.floorOIChangePct > 0 ? '+' : ''}${walls.floorOIChangePct}%` : ''}</div>}
-                {isCeil && <div className="text-[8.5px] font-semibold tracking-wider">CEILING {walls?.ceilingOIChangePct !== null && walls?.ceilingOIChangePct !== undefined ? `${walls.ceilingOIChangePct > 0 ? '+' : ''}${walls.ceilingOIChangePct}%` : ''}</div>}
-              </div>
-              <div className="pl-2">
-                <div className="relative h-3.5 w-full overflow-hidden rounded-r bg-slate-800/40">
-                  <div className="absolute left-0 h-full rounded-r bg-gradient-to-r from-rose-500/80 to-rose-500/30" style={{ width: `${(r.callOI / max) * 100}%` }} />
-                  <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[9.5px] text-slate-400">{(r.callOI / 1e5).toFixed(0)}L</span>
-                </div>
-              </div>
-            </div>
-          </React.Fragment>
-        );
-      })}
+            </React.Fragment>
+          );
+        })}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-sans text-[10px] text-slate-500">
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-3 rounded-sm bg-emerald-500/75" />put OI</span>
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-3 rounded-sm bg-rose-500/75" />call OI</span>
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-3 rounded-sm" style={{ background: HATCH_PUT }} /><i className="inline-block h-2.5 w-3 rounded-sm" style={{ background: HATCH_CALL }} />added</span>
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-3 rounded-sm border border-slate-400" />removed</span>
+        {has && <span className="ml-auto font-mono">shown strikes: puts <b className={dPut >= 0 ? 'text-emerald-300' : 'text-amber-300'}>{signedLakh(dPut)}</b> · calls <b className={dCall >= 0 ? 'text-rose-300' : 'text-amber-300'}>{signedLakh(dCall)}</b></span>}
+      </div>
     </div>
   );
 };
@@ -435,7 +491,7 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; liveTicks?:
   });
   // the market around the plan: five questions answered from today's data (judgement aids, not a proven filter)
   const context = useMemo(() => {
-    const dayOpen = setup.ticks.find(t => istMin(t.t) >= 9 * 60 + 15)?.spot ?? null;
+    const dayOpen = resolveDayOpen(niftyOpenToday(now), setup.ticks);
     const currentMinute = Math.floor(now / 60_000) * 60_000;
     const pulse = ops?.snapshot?.market?.pulse;
     return entryContext({
@@ -461,7 +517,7 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; liveTicks?:
   // one live read per side for the wall-confirmation panel (same five context questions, asked for each side)
   const decisions = useMemo(() => {
     if (!liveToday) return null;
-    const dayOpen = setup.ticks.find(t => istMin(t.t) >= 9 * 60 + 15)?.spot ?? null;
+    const dayOpen = resolveDayOpen(niftyOpenToday(now), setup.ticks);
     const currentMinute = Math.floor(now / 60_000) * 60_000;
     const fiveMinBars = toFiveMinuteBars(setup.bars).filter(b => b.t + 300_000 <= currentMinute);
     const pulse = ops?.snapshot?.market?.pulse;
@@ -619,8 +675,8 @@ export const ManualTrading: React.FC<{ historyLog: MarketSnapshot[]; liveTicks?:
         {/* 2 · map + steppers | on track */}
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <Card id="walls" title="OI walls around price" summary={liveToday && w ? `floor ${w.floor ?? '—'} · ceiling ${w.ceiling ?? '—'}` : 'no ladder yet'}
-            right={<span className="text-[10px] text-slate-500">OI per strike · writers' change over ~5 min</span>}>
-            <WallMap ladder={liveToday ? setup.lastLadder : null} spot={spot} walls={liveToday ? w : null} />
+            right={<span className="text-[10px] text-slate-500">OI per strike · hatched added, hollow removed</span>}>
+            <WallMap ticks={liveToday ? setup.ticks : null} now={now} spot={spot} walls={liveToday ? w : null} />
           </Card>
 
           <Card id="track" title="Am I on track?" summary={record?.length ? `${track.winRate ?? '—'}% wins · ${rupees(track.net)} · ${track.trades} trades` : undefined}

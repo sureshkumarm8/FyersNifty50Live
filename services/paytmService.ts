@@ -1,5 +1,6 @@
 import { FyersQuote, FyersCredentials } from '../types';
 import { NIFTY_WEIGHTAGE } from '../constants';
+import { rememberNiftyOpen } from './dayOpen';
 import { 
   PAYTM_NIFTY50_MAP, 
   getNifty50SecurityIds as getStaticNifty50Ids
@@ -332,6 +333,7 @@ export const fetchNiftyIndexLTP = async (credentials: FyersCredentials): Promise
     const quotes = await fetchPayTMQuotes([indexId], credentials, 'INDEX');
     
     if (quotes.length > 0 && quotes[0].lp > 0) {
+      rememberNiftyOpen(quotes[0].open_price); // the official open, for late starts (services/dayOpen.ts)
       console.log(`[PayTM] Nifty Index LTP: ${quotes[0].lp}`);
       return quotes[0].lp;
     }

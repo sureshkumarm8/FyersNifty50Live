@@ -266,6 +266,7 @@ export function createCopilot({
     const pi = mk.pulse && typeof mk.pulse === 'object' ? mk.pulse : null;
     const candidate = {
       t: quoteAt, spot, oiLadder: typeof mk.oiLadder === 'string' && mk.oiLadder ? mk.oiLadder : null,
+      ...(Number(mk.dayOpen) > 0 ? { open: Number(mk.dayOpen) } : {}),
       ...(pi ? { adv: pi.adv ?? null, dec: pi.dec ?? null, pcr: pi.pcr ?? null, sent: pi.sent ?? null, callsOI: pi.callsOI ?? null, putsOI: pi.putsOI ?? null, movers: Array.isArray(pi.movers) ? pi.movers.slice(0, 20) : null } : {})
     };
     if (Number.isFinite(quoteAt) && quoteAt > lastQuoteAt && istDateStr(quoteAt) === d && acceptTick(candidate, ticks[ticks.length - 1])) {
