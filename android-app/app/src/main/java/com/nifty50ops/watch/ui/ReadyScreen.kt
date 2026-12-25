@@ -176,6 +176,12 @@ private fun openAutostart(ctx: Context) {
  * PAYTM LOGIN inside the app: Paytm's own page (you type the OTP). When Paytm redirects with
  * requestToken=..., the app exchanges it through the Vercel endpoint and keeps only the read token.
  */
+/** Desktop Chrome (macOS) user agent for the Paytm login only. */
+private const val DESKTOP_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+/** Paytm's interactive login pages: never intercept these (see LoginScreen.handle). */
+private val PAYTM_LOGIN_HOSTS = setOf("login.paytmmoney.com", "passcode.paytmmoney.com", "accounts.paytmmoney.com")
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun LoginScreen(onDone: () -> Unit) {
@@ -185,40 +191,89 @@ fun LoginScreen(onDone: () -> Unit) {
     var loginUrl by remember { mutableStateOf<String?>(null) }
     var sessionId by remember { mutableStateOf("") }
     var finished by remember { mutableStateOf(false) }
-    val base = Prefs.DEFAULT_WEB // the token exchange always goes to Vercel (it holds the API secret)
+    // The exchange needs the API secret, which only the server holds: Vercel by default, or the Mac's
+    // local server when the app's web address points at it (phone on USB, adb reverse) — the Mac's
+    // .env.local is the secret the daily web login already uses.
+    val base = Prefs.settings.value.webBase.trimEnd('/')
+    val viaMac = base.contains("localhost") || base.contains("127.0.0.1")
 
     LaunchedEffect(Unit) {
         runCatching { withContext(Dispatchers.IO) { Paytm.initLogin(base) } }
-            .onSuccess { (sid, url) -> sessionId = sid; loginUrl = url; state = "Log in with your OTP" }
+            .onSuccess { (sid, url) -> sessionId = sid; loginUrl = url; state = "Log in with your OTP · exchange via ${if (viaMac) "the Mac (USB)" else "Vercel"}" }
             .onFailure { state = "Could not start the login: ${it.message}" }
     }
 
     fun handle(url: String): Boolean {
+        val host = runCatching { Uri.parse(url).host }.getOrNull() ?: ""
+        android.util.Log.i("N50Login", "page host=$host path=${runCatching { Uri.parse(url).path }.getOrNull()}")
+        // Paytm's own steps (login, OTP, PASSCODE) also carry a requestToken in the URL, but it is not
+        // the merchant token: capturing on passcode.paytmmoney.com cut the flow short and the exchange
+        // was rejected (2026-12-25). Only the final redirect away from these pages has the real one.
+        if (host in PAYTM_LOGIN_HOSTS) return false
         val m = Regex("[?&#]requestToken=([^&#]+)", RegexOption.IGNORE_CASE).find(url) ?: return false
+        // diagnostics without secrets: host, path, parameter NAMES, token length — never the token or form data
+        runCatching {
+            val u = Uri.parse(url)
+            android.util.Log.i("N50Login", "redirect host=${u.host} path=${u.path} params=${u.queryParameterNames} tokenLen=${m.groupValues[1].length} alreadyHandled=$finished")
+        }
         if (finished) return true
         finished = true
         state = "Signing in…"
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { Paytm.completeLogin(ctx, base, sessionId, Uri.decode(m.groupValues[1])) } }
-                .onSuccess { state = "Logged in"; delay(400); onDone() }
-                .onFailure { state = "Login failed: ${it.message}"; finished = false }
+                .onSuccess { android.util.Log.i("N50Login", "exchange OK via $base"); state = "Logged in"; delay(400); onDone() }
+                .onFailure {
+                    android.util.Log.w("N50Login", "exchange FAILED via $base: ${it.message}")
+                    val secretHint = if (!viaMac && (it.message ?: "").contains("Secret", true))
+                        " — Paytm accepted the OTP but rejected the server's key/secret. Check PAYTM_API_SECRET on Vercel (it must match the Mac's .env.local), or log in with the phone on USB via the Mac." else ""
+                    state = "Login failed: ${it.message}$secretHint"; finished = false
+                }
         }
         return true
     }
 
+    var pasted by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
         Text(state, color = if (state.startsWith("Login failed") || state.startsWith("Could not")) Ink.stop else Ink.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         val url = loginUrl
-        if (url != null) AndroidView(factory = { c ->
-            WebView(c).apply {
-                settings.javaScriptEnabled = true; settings.domStorageEnabled = true
-                setBackgroundColor(0xFF0A0E14.toInt())
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = handle(request?.url?.toString() ?: "")
-                    override fun onPageStarted(view: WebView?, u: String?, favicon: android.graphics.Bitmap?) { if (u != null && handle(u)) view?.stopLoading() }
-                }
-                loadUrl(url)
+        if (url != null) {
+            // fallback: finish in real Chrome, then paste the final address (the one with requestToken=)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Stuck? In Chrome use ⋮ → Desktop site", color = Ink.faint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text("Log in with Chrome", color = Ink.done, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.clickableNoRipple { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.padding(6.dp))
             }
-        }, modifier = Modifier.fillMaxSize())
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedTextField(pasted, { pasted = it }, singleLine = true, placeholder = { Text("…then paste the final address here") }, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Text("Use", color = Ink.bg, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Ink.done)
+                    .clickableNoRipple { if (!handle(pasted.trim())) state = "That address has no requestToken= from the final step. Copy the address after the passcode step." }.padding(horizontal = 14.dp, vertical = 10.dp))
+            }
+            AndroidView(factory = { c ->
+                WebView(c).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    // DESKTOP site: on a phone Paytm's passcode step stayed blank (its script fails), in the
+                    // WebView and in mobile Chrome alike; the desktop flow is the one that works on the Mac.
+                    settings.userAgentString = DESKTOP_UA
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    val web = this
+                    android.webkit.CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) }
+                    // white: a page that does not paint its own background was dark text on our dark ink (blank passcode page, 2026-12-25)
+                    setBackgroundColor(android.graphics.Color.WHITE)
+                    webChromeClient = android.webkit.WebChromeClient() // JS dialogs/promises need a chrome client
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = handle(request?.url?.toString() ?: "")
+                        override fun onPageStarted(view: WebView?, u: String?, favicon: android.graphics.Bitmap?) { if (u != null && handle(u)) view?.stopLoading() }
+                    }
+                    loadUrl(url)
+                }
+            }, modifier = Modifier.fillMaxSize().padding(top = 6.dp))
+        }
     }
 }

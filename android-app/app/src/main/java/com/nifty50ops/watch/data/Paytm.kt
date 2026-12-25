@@ -67,7 +67,8 @@ object Paytm {
         val o = Json.parseToJsonElement(r.body).jsonObject
         val tokens = (o["tokens"] as? JsonObject) ?: o
         val read = tokens["readAccessToken"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-            ?: error(o["error"]?.jsonPrimitive?.content ?: "No read token in the reply (HTTP ${r.code})")
+            ?: error(listOfNotNull(o["error"]?.jsonPrimitive?.content ?: "No read token in the reply (HTTP ${r.code})",
+                o["details"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content).joinToString(": "))
         val now = Clock.now()
         prefs(ctx).edit().putString("read", read).putString("day", istDate(now)).putLong("at", now).apply()
         session = Session(read, istDate(now), now)
