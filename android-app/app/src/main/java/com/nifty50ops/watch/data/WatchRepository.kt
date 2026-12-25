@@ -45,6 +45,10 @@ import com.nifty50ops.watch.engine.FirstGo
 import com.nifty50ops.watch.engine.Shadow
 import com.nifty50ops.watch.engine.TradeTicket
 import com.nifty50ops.watch.engine.istDate
+import com.nifty50ops.watch.trades.TradeAlertKind
+import com.nifty50ops.watch.trades.TradeEvent
+import com.nifty50ops.watch.trades.TradeLog
+import com.nifty50ops.watch.trades.TradeRecord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.Job
@@ -89,7 +93,8 @@ data class WatchUi(
     val ticksToday: Int = 0,
     val sparkline: List<Double> = emptyList(),
     val peer: PeerStatus? = null,
-    val goSkippedBarAt: Long? = null
+    val goSkippedBarAt: Long? = null,
+    val openTrade: TradeRecord? = null
 ) {
     sealed interface Mode {
         data object Idle : Mode
@@ -111,6 +116,26 @@ object WatchRepository {
     private val _ui = MutableStateFlow(WatchUi())
     val ui: StateFlow<WatchUi> = _ui.asStateFlow()
 
+    /** What the Trades screen draws for today (live or replay practice). */
+    data class TradesUi(
+        val day: String = "",
+        val todayRecords: List<TradeRecord> = emptyList(),
+        val openTrade: TradeRecord? = null,
+        val closedToday: List<TradeRecord> = emptyList(),
+        val todayEvents: List<TradeEvent> = emptyList(),
+        val stopGuardState: String? = null,
+        val stopGuardMessage: String? = null,
+        val currentSpot: Double? = null,
+        val practice: Boolean = false,
+        val now: Long = 0L
+    )
+
+    private val _trades = MutableStateFlow(TradesUi())
+    val trades: StateFlow<TradesUi> = _trades.asStateFlow()
+    private val tradeEvents = ArrayList<TradeEvent>()
+    private var tradeEventsDay: String? = null
+    private var tradeEventsVersion = 0
+
     private val alerts = ArrayList<WatchAlert>()
     private var watcher = Watcher(onAlert = ::onAlert)
     private var replayJob: Job? = null
@@ -130,12 +155,48 @@ object WatchRepository {
 
     val replayDays = listOf("2026-12-24", "2026-12-23", "2026-12-15")
 
+    private fun resetTradeEventsForDay(day: String, loadFromDisk: Boolean) {
+        tradeEventsDay = day
+        tradeEvents.clear()
+        if (loadFromDisk) {
+            appCtx?.let { tradeEvents.addAll(TradeStore.read(it, day)) }
+        }
+        tradeEventsVersion++
+    }
+
+    private fun recordTradeEvent(day: String, event: TradeEvent, persist: Boolean = live, forcePersist: Boolean = false) {
+        if (tradeEventsDay != day) {
+            resetTradeEventsForDay(day, loadFromDisk = persist)
+        }
+        if (event is TradeEvent.Go && tradeEvents.any { it is TradeEvent.Go && it.barAt == event.barAt }) return
+        if (event is TradeEvent.Skip && tradeEvents.any { it is TradeEvent.Skip && it.barAt == event.barAt }) return
+        if (event is TradeEvent.Entered && tradeEvents.any { it is TradeEvent.Entered && it.at == event.at && it.side == event.side }) return
+        if (event is TradeEvent.Alert && (event.kind == TradeAlertKind.STOP_HIT || event.kind == TradeAlertKind.TARGET)) {
+            val dup = tradeEvents.any { it is TradeEvent.Alert && it.kind == event.kind && kotlin.math.abs(it.at - event.at) < 30_000L }
+            if (dup) return
+        }
+        tradeEvents.add(event)
+        tradeEventsVersion++
+        if (persist || forcePersist) {
+            appCtx?.let { TradeStore.append(it, day, event) }
+        }
+    }
+
     private fun onAlert(a: WatchAlert) {
         alerts.add(0, a)
         if (alerts.size > 30) alerts.removeAt(alerts.size - 1)
         appCtx?.let { saveSent(it) }
-        if (a.kind == AlertKind.GO && live) {
-            appCtx?.let { AgentReportFetcher.fetchGoAfterGo(it) }
+        val day = istDate(a.at)
+        if (a.kind == AlertKind.GO) {
+            watcher.firstGo?.let { g ->
+                recordTradeEvent(day, TradeEvent.Go(a.at, g.barAt, g.side, g.wall, g.entry, g.stop, g.target, g.validUntil))
+            }
+            if (live) appCtx?.let { AgentReportFetcher.fetchGoAfterGo(it) }
+        } else if (a.kind == AlertKind.TRADE) {
+            TradeLog.alertKindFromTitle(a.title)?.let { kind ->
+                val spot = watcher.ticks.lastOrNull()?.spot
+                recordTradeEvent(day, TradeEvent.Alert(a.at, kind, spot, a.body.ifBlank { a.title }))
+            }
         }
         // the decision from the engine now: the published one is a moment old (it said "No GO yet")
         alertSink(a, watcher.decision(a.at), !live)
@@ -145,6 +206,41 @@ object WatchRepository {
         val w = watcher
         val last = w.ticks.lastOrNull()
         val stage = { side: Side -> w.events.lastOrNull { it.side == side }?.let { if (it.stage == Stage.CONFIRMED || it.stage == Stage.FAILED) Stage.IDLE else it.stage } ?: Stage.IDLE }
+        val day = when (mode) {
+            is WatchUi.Mode.Replay -> mode.day
+            else -> istDate(now)
+        }
+        if (tradeEventsDay != day && mode !is WatchUi.Mode.Replay) {
+            resetTradeEventsForDay(day, loadFromDisk = true)
+        }
+        val practice = mode is WatchUi.Mode.Replay
+        val ticksForDay = if (w.ticks.isNotEmpty() || practice) {
+            w.ticks
+        } else {
+            // Idle after restart with no live feed yet: load today's ticks once if we have trade events
+            if (tradeEvents.isNotEmpty()) appCtx?.let { TickStore.read(it, day) } ?: emptyList() else emptyList()
+        }
+        val records = if (tradeEvents.isEmpty()) emptyList() else TradeLog.build(day, tradeEvents, ticksForDay, now)
+        val openTrade = records.lastOrNull { it.isOpen }
+        val closedToday = records.filterNot { it.isOpen }.sortedByDescending { it.enteredAt }
+        val openTicket = w.ticket?.takeIf { !it.closed }
+        val guard = if (openTicket != null) {
+            val watched = WatchedTrade(openTicket.side, openTicket.entry, openTicket.stop, openTicket.target, openTicket.loggedAt)
+            val lastBar = w.bars.lastOrNull { it.t + 60_000 <= now }
+            ManualEngine.stopGuard(watched, lastBar?.let { it.t to it.c }, last?.spot, now)
+        } else null
+        _trades.value = TradesUi(
+            day = day,
+            todayRecords = records,
+            openTrade = openTrade,
+            closedToday = closedToday,
+            todayEvents = tradeEvents.toList(),
+            stopGuardState = guard?.state,
+            stopGuardMessage = guard?.message,
+            currentSpot = last?.spot ?: ticksForDay.lastOrNull()?.spot,
+            practice = practice,
+            now = now
+        )
         _ui.value = WatchUi(
             mode = mode, now = now, decision = w.decision(now),
             spot = last?.spot, open = w.ticks.lastOrNull { it.open != null }?.open ?: w.ticks.firstOrNull()?.spot,
@@ -152,7 +248,8 @@ object WatchRepository {
             events = w.events.takeLast(80).reversed(), firstGo = w.firstGo, shadow = w.shadow?.copy(),
             alerts = alerts.toList(), ticksToday = w.ticks.size,
             sparkline = w.bars.takeLast(120).map { it.c }, peer = peer,
-            goSkippedBarAt = w.goSkippedBarAt
+            goSkippedBarAt = w.goSkippedBarAt,
+            openTrade = openTrade
         )
         maybeRefreshManual(mode, now)
     }
@@ -166,7 +263,12 @@ object WatchRepository {
             stopHitDay = loadStopHitDay(ctx.applicationContext, today)
         }
         manualKey = null
-        scope.launch { publish(_ui.value.mode, _ui.value.now) }
+        scope.launch {
+            if (_ui.value.mode !is WatchUi.Mode.Replay && tradeEvents.isEmpty()) {
+                resetTradeEventsForDay(istDate(Clock.now()), loadFromDisk = true)
+            }
+            publish(_ui.value.mode, _ui.value.now)
+        }
     }
 
     // ---------- MANUAL (native Manual screen) ----------
@@ -291,6 +393,7 @@ object WatchRepository {
         watcher.restoreGoSkip(loadGoSkip(ctx, day))
         stopHitDay = loadStopHitDay(ctx, day)
         restoreTradeAlerts(ctx, day)
+        resetTradeEventsForDay(day, loadFromDisk = true)
         Sync.resetCursor(ctx) // re-apply today's events: an adopted GO/trade is not in the tick file
         publish(WatchUi.Mode.Live, now)
     }
@@ -384,15 +487,33 @@ object WatchRepository {
     private fun applyEvent(ctx: Context, w: Watcher, ev: JsonObject, now: Long) {
         when (SyncWire.apply(w, ev, now)) {
             SyncWire.Applied.GO -> {
+                w.firstGo?.let { g ->
+                    recordTradeEvent(istDate(now), TradeEvent.Go(now, g.barAt, g.side, g.wall, g.entry, g.stop, g.target, g.validUntil), persist = true)
+                }
                 if (live) AgentReportFetcher.fetchGoAfterGo(ctx)
                 maybePersistPaperTwin(ctx, now, force = true)
             }
             SyncWire.Applied.TICKET -> {
                 saveTicket(ctx)
+                w.ticket?.let { tk ->
+                    val day = istDate(now)
+                    if (!tk.closed) {
+                        val g = w.firstGo
+                        val onPlan = g != null && tk.side == g.side && tk.loggedAt >= g.barAt && tk.loggedAt <= g.validUntil
+                        val goBarAt = if (g != null && tk.side == g.side && tk.loggedAt >= g.barAt) g.barAt else null
+                        recordTradeEvent(day, TradeEvent.Entered(tk.loggedAt, tk.side, tk.entry, tk.stop, tk.target, goBarAt, onPlan), persist = true)
+                    } else if (tradeEvents.any { it is TradeEvent.Entered && it.at == tk.loggedAt } &&
+                        tradeEvents.none { it is TradeEvent.Exit && it.at >= tk.loggedAt }) {
+                        recordTradeEvent(day, TradeEvent.Exit(now, w.ticks.lastOrNull()?.spot, "USER"), persist = true)
+                    }
+                }
                 maybePersistPaperTwin(ctx, now, force = true)
             }
             SyncWire.Applied.SKIP -> {
                 saveGoSkip(ctx, istDate(now), w.goSkippedBarAt)
+                w.firstGo?.let { g ->
+                    recordTradeEvent(istDate(now), TradeEvent.Skip(now, g.barAt, g.side, null), persist = true)
+                }
                 maybePersistPaperTwin(ctx, now, force = true)
             }
             SyncWire.Applied.NONE -> {}
@@ -538,6 +659,13 @@ object WatchRepository {
         if (emitted.isEmpty()) return
         val day = istDate(now)
         for (ev in emitted) {
+            val alertKind = when (ev.state) {
+                TradeAlertState.STOP_TOUCHED -> TradeAlertKind.STOP_TOUCHED
+                TradeAlertState.STOP_HIT -> TradeAlertKind.STOP_HIT
+                TradeAlertState.TIME_CHECK -> TradeAlertKind.TIME_CHECK
+                TradeAlertState.TARGET -> TradeAlertKind.TARGET
+            }
+            recordTradeEvent(day, TradeEvent.Alert(now, alertKind, spot, ev.body.ifBlank { ev.title }), persist = !isReplay)
             if (ev.state == TradeAlertState.STOP_HIT && !isReplay) {
                 stopHitDay = day
                 appCtx?.let { saveStopHitDay(it, day) }
@@ -609,6 +737,7 @@ object WatchRepository {
             val ticks = loadAsset(app, day)
             alerts.clear()
             tradeWatchAlerts.restore(null, emptySet(), null, false)
+            resetTradeEventsForDay(day, loadFromDisk = false)
             watcher = Watcher(onAlert = ::onAlert)
             val goAt = if (jumpToGo) Watcher().also { dry -> ticks.forEach { dry.onTick(it, it.t + 3_000) } }.firstGo?.confirmedAt else null
             val start = ticks.first().t - 60_000
@@ -633,7 +762,12 @@ object WatchRepository {
     fun stopReplay() {
         if (live) return
         replayJob?.cancel(); replayJob = null
-        scope.launch { watcher = Watcher(onAlert = ::onAlert); alerts.clear(); publish(WatchUi.Mode.Idle, Clock.now()) }
+        scope.launch {
+            watcher = Watcher(onAlert = ::onAlert)
+            alerts.clear()
+            resetTradeEventsForDay(istDate(Clock.now()), loadFromDisk = true)
+            publish(WatchUi.Mode.Idle, Clock.now())
+        }
     }
 
     fun logTrade(side: Side, entry: Double?, stop: Double?, target: Double?) = scope.launch {
@@ -641,7 +775,10 @@ object WatchRepository {
         val g = watcher.firstGo
         // One choice per GO: cannot enter a GO that was already skipped.
         if (g != null && watcher.goSkippedBarAt == g.barAt && side == g.side && now <= g.validUntil + 2 * 60_000L) return@launch
+        val onPlan = g != null && side == g.side && now >= g.barAt && now <= g.validUntil
+        val goBarAt = if (g != null && side == g.side && now >= g.barAt) g.barAt else null
         watcher.logTrade(side, entry, stop, target, now)
+        recordTradeEvent(istDate(now), TradeEvent.Entered(now, side, entry, stop, target, goBarAt, onPlan), persist = live)
         appCtx?.let { ctx ->
             if (live) {
                 saveTicket(ctx)
@@ -662,6 +799,7 @@ object WatchRepository {
         val now = _ui.value.now
         val g = watcher.firstGo ?: return@launch
         if (!watcher.skipGo(g.barAt)) return@launch
+        recordTradeEvent(istDate(now), TradeEvent.Skip(now, g.barAt, g.side, reason), persist = live)
         appCtx?.let { ctx ->
             if (live) {
                 saveGoSkip(ctx, istDate(now), g.barAt, reason)
@@ -692,13 +830,21 @@ object WatchRepository {
             if (watcher.ticket == null) {
                 watcher.logTrade(side, entry, stop, target, now)
                 saveTicket(ctx)
+                val onPlan = now >= existingGo.barAt && now <= existingGo.validUntil
+                recordTradeEvent(day, TradeEvent.Go(existingGo.confirmedAt, existingGo.barAt, existingGo.side, existingGo.wall, existingGo.entry, existingGo.stop, existingGo.target, existingGo.validUntil), persist = true, forcePersist = true)
+                recordTradeEvent(day, TradeEvent.Entered(now, side, entry, stop, target, barAt, onPlan), persist = true, forcePersist = true)
                 val data = SyncWire.tradeOpen(side, entry, stop, target, now)
                 io.launch { if (Sync.configured(ctx)) Sync.postEvent(ctx, "TRADE_OPEN", data) }
             }
             maybePersistPaperTwin(ctx, now, force = true)
         } else {
             if (watcher.goSkippedBarAt == barAt) return@launch
-            if (watcher.ticket == null) watcher.logTrade(side, entry, stop, target, _ui.value.now)
+            if (watcher.ticket == null) {
+                val simNow = _ui.value.now
+                val onPlan = simNow >= barAt && simNow <= confirmedAt + com.nifty50ops.watch.engine.Plan.GO_VALID_MS
+                watcher.logTrade(side, entry, stop, target, simNow)
+                recordTradeEvent(istDate(simNow), TradeEvent.Entered(simNow, side, entry, stop, target, barAt, onPlan), persist = false)
+            }
         }
         publish(_ui.value.mode, _ui.value.now)
     }
@@ -712,23 +858,33 @@ object WatchRepository {
             if (loadGoSkip(ctx, day) != null) return@launch
             saveGoSkip(ctx, day, barAt, reason)
             watcher.skipGo(barAt)
+            recordTradeEvent(day, TradeEvent.Skip(now, barAt, side, reason), persist = true, forcePersist = true)
             maybePersistPaperTwin(ctx, now, force = true)
             val data = SyncWire.goSkip(side, barAt, reason)
             io.launch { if (Sync.configured(ctx)) Sync.postEvent(ctx, "GO_SKIP", data) }
         } else {
-            watcher.skipGo(barAt)
+            if (watcher.skipGo(barAt)) {
+                val simNow = _ui.value.now
+                recordTradeEvent(istDate(simNow), TradeEvent.Skip(simNow, barAt, side, reason), persist = false)
+            }
         }
         publish(_ui.value.mode, _ui.value.now)
     }
     fun closeTrade() = scope.launch {
         val t = watcher.ticket
+        val wasOpen = t != null && !t.closed
+        val exitAt = if (live) Clock.now() else _ui.value.now
+        val lastSpot = watcher.ticks.lastOrNull()?.spot
         watcher.closeTrade()
+        if (wasOpen) {
+            recordTradeEvent(istDate(exitAt), TradeEvent.Exit(exitAt, lastSpot, "USER"), persist = live)
+        }
         appCtx?.let { ctx ->
             if (live) {
                 saveTicket(ctx)
                 // post TRADE_CLOSE event
                 if (t != null) {
-                    val data = SyncWire.tradeClose(t.loggedAt, Clock.now())
+                    val data = SyncWire.tradeClose(t.loggedAt, exitAt)
                     io.launch { Sync.postEvent(ctx, "TRADE_CLOSE", data) }
                 }
             }

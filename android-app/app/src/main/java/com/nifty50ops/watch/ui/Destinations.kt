@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
@@ -43,9 +44,11 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
     data object ManualNative : Dest("manual-native", "Manual", Icons.Filled.EditNote, Group.TRADE)
     /** v1.2 autonomous agent screen: self-check + brief / go / review / health reports. */
     data object Agent : Dest("agent", "Agent", Icons.Filled.SmartToy, Group.TRADE)
+    /** Trades screen: every trade from Entered to exit, live and in history. */
+    data object Trades : Dest("trades", "Trades", Icons.AutoMirrored.Filled.ReceiptLong, Group.TRADE)
     /** v1.2 paper twin screen: today's system vs you + 10-session scoreboard. */
     data object PaperTwin : Dest("paper-twin", "Paper twin", Icons.Filled.Science, Group.TRADE)
-    /** Journal form, opened from Manual (not in the drawer). */
+    /** Journal form, reachable from the drawer, Manual, and Trades history. */
     data object Journal : Dest("journal", "Journal", Icons.Filled.EditNote, Group.TRADE)
     data object FromTheMac : Dest("from-mac", "From the Mac", Icons.Filled.Timeline, Group.RESEARCH)
 
@@ -70,11 +73,11 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
         // lazy: Dest's companion is initialised while the Decision/Today objects are still being
         // created, so an eager list held null for them (crash on start, 2026-12-25)
         val all: List<Dest> by lazy { listOf(
-            Decision, Agent, PaperTwin, Today, Ready, ManualNative, FromTheMac,
+            Decision, Agent, Trades, PaperTwin, Today, Ready, ManualNative, Journal, FromTheMac,
             Cockpit, Stocks, Options, History,
             PreMarket, Ai, Vision, Paper, Replay,
             AutoTrade, Ops, Manual, WebSettings, AppSettings
         ) }
-        fun byId(id: String) = all.firstOrNull { it.id == id } ?: listOf(Login, Journal).firstOrNull { it.id == id } ?: Decision
+        fun byId(id: String) = all.firstOrNull { it.id == id } ?: listOf(Login).firstOrNull { it.id == id } ?: Decision
     }
 }
