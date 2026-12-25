@@ -59,7 +59,7 @@ const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 interface RemoteRecord { decision: DayDecision | null; publishedAt: number | null; vapidPublicKey: string | null; serverNow: number }
 interface RemoteStatus { configured: boolean; publishing: boolean; lastPublishAt: number | null; lastPushAt: number | null; phones: number; lastError: string | null }
-interface SyncStatus { configured: boolean; lastPollAt: number | null; lastError: string | null; phone: { at: number; live: boolean } | null }
+interface SyncStatus { configured: boolean; lastPollAt: number | null; lastError: string | null; phone: { at: number; live: boolean } | null; iphone?: { at: number; live: boolean } | null }
 
 async function fetchRemote(key: string): Promise<RemoteRecord> {
   const r = await fetch('/api/ops-remote?action=decision', { cache: 'no-store', headers: { 'x-ops-key': key } });
@@ -249,6 +249,9 @@ export default function DecisionBanner() {
             {local && link?.configured && <button type="button" disabled={busy} onClick={testPush} className="rounded border border-slate-600 px-2 py-0.5 text-slate-300 hover:text-white">Send test alert</button>}
             {local && syncState?.configured && syncState.phone && (
               <span>{syncState.phone.live ? '📱 Phone live' : `Phone offline since ${clock(syncState.phone.at)}`}</span>
+            )}
+            {local && syncState?.configured && syncState.iphone && (
+              <span>{syncState.iphone.live ? '📱 iPhone live' : `iPhone offline since ${clock(syncState.iphone.at)}`}</span>
             )}
             {!local && pushState === 'on' && <span>🔔 alerts on</span>}
             {!local && pushState === 'off' && (isIOS() && !isStandalone()
