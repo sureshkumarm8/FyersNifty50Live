@@ -19,7 +19,7 @@
     "runner": "node scripts/morningRunner.mjs",
     "grade": "node scripts/gradeDay.mjs",
     "promotion:check": "node scripts/promotionCheck.mjs",
-    "ops:test": "npx --yes tsx ml/journalEndpoint.test.ts && npx --yes tsx ml/opsGuard.test.ts && npx --yes tsx ml/opsState.test.ts && npx --yes tsx ml/opsWatchdog.test.ts && npx --yes tsx ml/opsAgent.replay.test.ts && npx --yes tsx ml/opsDayReplay.test.ts && npx --yes tsx ml/localAI.test.ts && npx --yes tsx ml/antigravityAuth.test.ts && npx --yes tsx ml/opsCopilot.test.ts && node ml/localRedis.test.mjs && npx --yes tsx ml/opsNoOrders.test.ts && npx --yes tsx ml/marketPulse.test.ts",
+    "ops:test": "npx --yes tsx ml/journalEndpoint.test.ts && npx --yes tsx ml/opsGuard.test.ts && npx --yes tsx ml/opsState.test.ts && npx --yes tsx ml/opsWatchdog.test.ts && npx --yes tsx ml/opsAgent.replay.test.ts && npx --yes tsx ml/opsDayReplay.test.ts && npx --yes tsx ml/localAI.test.ts && npx --yes tsx ml/antigravityAuth.test.ts && npx --yes tsx ml/opsCopilot.test.ts && node ml/localRedis.test.mjs && npx --yes tsx ml/opsNoOrders.test.ts && npx --yes tsx ml/marketPulse.test.ts && npx --yes tsx ml/dayDecision.test.ts && npx --yes tsx ml/opsRemote.test.ts && npx --yes tsx ml/embedMode.test.ts",
     "ops:ask": "node ops/cli.mjs",
     "ops:daemon": "node scripts/opsDaemon.mjs",
     "backtest:sniper": "node ml/backtest/sniperCore.mjs",
@@ -35,7 +35,8 @@
     "http-proxy": "^1.18.1",
     "lucide-react": "^0.344.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@types/react": "^18.3.28",

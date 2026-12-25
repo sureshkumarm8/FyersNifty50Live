@@ -36,6 +36,21 @@ import { getMarketTimeInfo, formatDelay } from './utils/marketTime';
 import ManualTrading from './components/manual/ManualTrading';
 import { LiveTick, mergeTicks } from './services/liveTicks';
 import { CopilotToasts } from './components/ops/CopilotPanel';
+import DecisionBanner from './components/ops/DecisionBanner';
+import { installEmbedWriteGuard, isEmbedded } from './services/embedMode';
+
+/**
+ * EMBEDDED IN THE ANDROID APP (android-app/, 2026-12-25): the app's navigation drawer opens
+ * one screen at a time in a WebView with ?embed=1&view=<mode>. Embedded, the web header, tab
+ * bar and Today's Decision banner are hidden (the app draws its own), and the app switches
+ * screens without a reload through window.__nifty50SetView(mode).
+ */
+const VIEW_MODES: ViewMode[] = ['summary', 'stocks', 'options', 'history', 'settings', 'ai', 'premarket', 'autotrade', 'patterns', 'vision', 'paper', 'opening-pilot', 'ops', 'manual'];
+const URL_PARAMS = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+const EMBEDDED = isEmbedded();
+// embedded = viewer: never write Redis / co-pilot / journal from the phone (services/embedMode.ts)
+installEmbedWriteGuard();
+const URL_VIEW = VIEW_MODES.find(v => v === URL_PARAMS.get('view')) ?? null;
 import { apiCallTracker, APIStats, callAI } from './services/aiProvider';
 import { istMinutesOf } from './services/sniperEngine';
 import { dayStrength, isUsableBaseline, shouldAnchorSymbol } from './services/marketStrength';
@@ -109,7 +124,7 @@ const App: React.FC = () => {
   const [isLoadingConfig, setIsLoadingConfig] = useState(false);
   const [configLoaded, setConfigLoaded] = useState(false); // New flag to track config loading
 
-  const [viewMode, setViewMode] = useState<ViewMode>('summary');
+  const [viewMode, setViewMode] = useState<ViewMode>(URL_VIEW ?? 'summary');
   const [pilotClock, setPilotClock] = useState(Date.now);
   useEffect(() => {
     if (viewMode !== 'opening-pilot' && viewMode !== 'premarket') return;
@@ -922,6 +937,17 @@ const App: React.FC = () => {
     setError(null);
     setMarketStatusMsg(null);
   };
+
+  // the Android app switches screens through this (embedded mode only)
+  useEffect(() => {
+    if (!EMBEDDED) return;
+    (window as any).__nifty50SetView = (mode: string) => {
+      const m = VIEW_MODES.find(v => v === mode);
+      if (m) { setViewMode(m); setSelectedStock(null); }
+      return !!m;
+    };
+    return () => { delete (window as any).__nifty50SetView; };
+  }, []);
 
   const handleSetViewMode = (mode: ViewMode) => {
     if (mode === 'settings' && viewMode !== 'settings') {
@@ -2078,7 +2104,9 @@ const App: React.FC = () => {
     <div className="flex flex-col h-full bg-slate-950 text-slate-200">
       
       {/* --- Top Navigation Bar --- */}
-      <CopilotToasts />
+      {!EMBEDDED && <CopilotToasts />}
+      {!EMBEDDED && <DecisionBanner />}
+      {!EMBEDDED && (
       <header className="flex-none p-4 pb-2 z-20">
         <div className="glass-header rounded-2xl p-3 flex flex-col md:flex-row items-center justify-between gap-4 shadow-lg border border-white/5">
            
@@ -2184,6 +2212,7 @@ const App: React.FC = () => {
            </div>
         </div>
       </header>
+      )}
 
       {/* AI holds the less-used tools: AI Lab, Patterns, Opening Pilot. */}
       {(['ai', 'patterns', 'opening-pilot'] as ViewMode[]).includes(viewMode) && (

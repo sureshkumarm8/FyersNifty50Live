@@ -10,8 +10,11 @@
  *   3. raises IN-APP alerts only (the user's choice): setup stages, a wall
  *      failing, stale/slow/missing data, and the levels of the trade the user
  *      logged on the Manual tab (stop, target, trail);
- *   4. runs a PAPER shadow of the manual system (first confirmed setup with
- *      room ≥ 30 at a defended wall, one per day) in Nifty points;
+ *   4. finds TODAY'S GO (services/dayDecision.ts: the first confirmation that passes
+ *      the day rule, the replayed plan) and keeps Today's Decision - the one answer
+ *      the app banner and the phone show - and runs it as a PAPER shadow;
+ *   4b. hands phone-worthy moments (system live, GO, window closed, feed stopped,
+ *      your stop/target/time exit) to `push` (ops/remote.mjs: Web Push to the PWA);
  *   5. runs the morning checks (08:45–09:20) and writes the end-of-day report
  *      (15:40).
  *
@@ -28,6 +31,7 @@ import {
   DEFAULT_SETUP_PARAMS, fiveMinuteTrend, initialSetupState, scorePlan, stepWallSetup, toFiveMinuteBars,
   toMinuteBars, trailLevel
 } from '../services/wallSetup.ts';
+import { decide, decisionText, goBlockers, makeFirstGo, TIME_EXIT_MS, GO_UNTIL_MIN, GO_VALID_MS } from '../services/dayDecision.ts';
 
 export const COPILOT_TIMES = Object.freeze({
   morningFrom: hhmm(8, 45),
@@ -83,7 +87,8 @@ export function createCopilot({
   read = readJournal,
   writeFile = writeJournalFile,
   now = () => Date.now(),
-  params = DEFAULT_SETUP_PARAMS
+  params = DEFAULT_SETUP_PARAMS,
+  push = () => {}
 } = {}) {
   let day = null;
   let ticks = [];
@@ -94,6 +99,7 @@ export function createCopilot({
   let walls = null;
   let shadow = null;          // { status: 'OPEN'|'CLOSED', side, entry, stop, target, entryT, exitT?, exit?, points?, result? }
   let watched = null;         // the trade the user logged on the Manual tab
+  let firstGo = null;         // today's GO (services/dayDecision.ts FirstGo)
   let lastQuoteAt = 0;
   let missingLadderRun = 0;
   let pulses = [];
@@ -125,6 +131,7 @@ export function createCopilot({
     walls = null;
     shadow = null;
     watched = null;
+    firstGo = null;
     lastQuoteAt = 0;
     missingLadderRun = 0;
     pulses = [];
@@ -136,7 +143,7 @@ export function createCopilot({
         .filter(r => Number.isFinite(r.t) && r.spot > 0)
         .sort((a, b) => a.t - b.t);
       for (const r of rows) {
-        const tick = { t: r.t, spot: r.spot, oiLadder: r.oiLadder ?? null, adv: r.adv ?? null, dec: r.dec ?? null, pcr: r.pcr ?? null, sent: r.sent ?? null, callsOI: r.callsOI ?? null, putsOI: r.putsOI ?? null, movers: r.movers ?? null };
+        const tick = { t: r.t, spot: r.spot, oiLadder: r.oiLadder ?? null, ...(Number(r.open) > 0 ? { open: Number(r.open) } : {}), adv: r.adv ?? null, dec: r.dec ?? null, pcr: r.pcr ?? null, sent: r.sent ?? null, callsOI: r.callsOI ?? null, putsOI: r.putsOI ?? null, movers: r.movers ?? null };
         if (acceptTick(tick, ticks[ticks.length - 1])) ticks.push(tick);
       }
       lastQuoteAt = ticks.length ? ticks[ticks.length - 1].t : 0;
@@ -145,6 +152,7 @@ export function createCopilot({
       const entry = shadowRows.find(r => r.event === 'SHADOW_ENTRY');
       const exit = shadowRows.find(r => r.event === 'SHADOW_EXIT');
       if (entry) shadow = { ...entry.shadow, ...(exit ? exit.shadow : {}) };
+      syncOutcome();
       for (const r of read('copilot', { date: d, limit: 0 })) if (r.event === 'CHECK_DONE') done.add(r.check);
     } catch { /* no journal yet */ }
   }
@@ -162,7 +170,11 @@ export function createCopilot({
     for (const ev of stepWallSetup(setup, bar, w, params)) {
       events.push(ev);
       if (events.length > 500) events = events.slice(-500);
-      if (replaying) continue;
+      if (replaying) {
+        // a restarted server finds the same GO from its tick record (no alerts, no push)
+        if (ev.stage === 'CONFIRMED' && ev.plan && !firstGo && goBlockers(goInput(ev, bar, w)).length === 0) firstGo = makeFirstGo(ev.plan, ev.t);
+        continue;
+      }
       try { journal('copilot', { event: 'SETUP', side: ev.side, stage: ev.stage, wall: ev.wall, spot: ev.spot, note: ev.note, plan: ev.plan ?? null, barAt: ev.t }); } catch { /* ignore */ }
       const label = `${ev.side === 'LONG' ? 'LONG off floor' : 'SHORT off ceiling'} ${ev.wall}`;
       if (ev.stage === 'AT_WALL') alert('setup', 'info', `At wall · ${label}`, ev.note, `at:${ev.side}:${ev.wall}`, 15 * 60_000);
@@ -170,20 +182,29 @@ export function createCopilot({
       if (ev.stage === 'FAILED') alert('setup', 'warn', `Wall failed · ${ev.wall}`, ev.note, `fail:${ev.side}:${ev.wall}`, 15 * 60_000);
       if (ev.stage === 'CONFIRMED' && ev.plan) {
         const p = ev.plan;
-        const inWindow = m >= COPILOT_TIMES.signalFrom && m <= COPILOT_TIMES.signalUntil;
-        alert('setup', 'action', `Setup confirmed · ${label}`,
+        const blockers = firstGo ? null : goBlockers(goInput(ev, bar, w));
+        const isGo = blockers !== null && blockers.length === 0;
+        alert('setup', isGo ? 'action' : 'info', `${isGo ? 'GO' : 'Setup confirmed'} · ${label}`,
           `entry ~${p.entry} · stop ${p.stop}${p.stopCapped ? ' (30-pt cap)' : ''} · target ${p.target}${p.targetCapped ? ' (wall)' : ''} · room ${p.room ?? '?'}` +
-          `${p.roomOk ? '' : ' · ROOM < 30'}${p.wallDefended === false ? ' · writers LEAVING' : ''}${inWindow ? '' : ' · outside 09:30–14:45'}`,
+          (firstGo ? ' · not counted: today\'s GO already came' : isGo ? ' · TODAY\'S GO' : ` · not a GO: ${blockers.join(', ')}`),
           `conf:${ev.side}:${ev.t}`, 0);
-        // PAPER shadow: the system's own filter, one per day, nothing sent to any broker.
-        if (!shadow && inWindow && p.roomOk && p.wallDefended === true) {
-          shadow = { status: 'OPEN', side: p.side, wall: p.wall, entry: p.entry, stop: p.stop, target: p.target, entryT: ev.t, entryTime: istTimeStr(ev.t) };
-          try { journal('copilot', { event: 'SHADOW_ENTRY', shadow }); } catch { /* ignore */ }
-          alert('shadow', 'info', `PAPER shadow entered · ${p.side}`, `entry ${p.entry}, stop ${p.stop}, target ${p.target} (spot points; no order placed)`, 'shadow:entry', 0);
+        if (isGo) {
+          firstGo = makeFirstGo(p, ev.t);
+          try { journal('copilot', { event: 'FIRST_GO', go: firstGo }); } catch { /* ignore */ }
+          if (!shadow) {
+            // PAPER shadow = today's GO, mechanically (nothing sent to any broker).
+            shadow = { status: 'OPEN', side: p.side, wall: p.wall, entry: p.entry, stop: p.stop, target: p.target, entryT: ev.t, entryTime: istTimeStr(ev.t), timeExitAt: firstGo.timeExitAt };
+            try { journal('copilot', { event: 'SHADOW_ENTRY', shadow }); } catch { /* ignore */ }
+          }
+          if (now() <= firstGo.validUntil) {
+            const d = decision();
+            push('go', d.title, d.lines.slice(0, 3).join('\n'), { urgent: true, ttlSec: Math.max(30, Math.round((firstGo.validUntil - now()) / 1000)) });
+          }
         }
       }
     }
-    if (shadow?.status === 'OPEN' && !replaying) stepShadow(bar);
+    // bars after the entry bar only (as scorePlan): the confirming bar's own wick is not the trade
+    if (shadow?.status === 'OPEN' && !replaying && bar.t > shadow.entryT) stepShadow(bar);
     // One Market Pulse per completed minute (also rebuilt on reload, not journalled twice).
     const p = buildPulse(ticks, bar.t + 59_999);
     if (p) {
@@ -193,18 +214,56 @@ export function createCopilot({
     }
   }
 
+  /** The day-rule evidence for a confirmation on `bar` (same inputs as scripts/wallEvidenceReplay.ts). */
+  function goInput(ev, bar, w) {
+    const end = bar.t + 59_999;
+    let tk = null;
+    for (let i = ticks.length - 1; i >= 0; i--) if (ticks[i].t <= end) { tk = ticks[i]; break; }
+    const openTick = [...ticks].reverse().find(x => x.t <= end && Number.isFinite(x.open));
+    const open = openTick ? openTick.open : ticks[0]?.spot ?? null;
+    const fiveMinCloses = toFiveMinuteBars(bars).filter(f => f.t + 300_000 <= bar.t + 60_000).map(f => f.c);
+    return {
+      side: ev.side, barAt: ev.t, close: bar.c, open,
+      adv: Number.isFinite(tk?.adv) ? tk.adv : null, dec: Number.isFinite(tk?.dec) ? tk.dec : null,
+      fiveMinCloses,
+      defendedPct: (ev.side === 'LONG' ? w.floorOIChangePct : w.ceilingOIChangePct) ?? null
+    };
+  }
+
+  function syncOutcome() {
+    if (firstGo && shadow?.status === 'CLOSED' && shadow.entryT === firstGo.barAt) {
+      firstGo.outcome = { result: shadow.result, points: shadow.points, at: shadow.exitT };
+    }
+  }
+
+  /** Today's Decision (services/dayDecision.ts). */
+  function decision() {
+    const t = now();
+    const last = ticks[ticks.length - 1];
+    syncOutcome();
+    return decide({
+      now: t,
+      tradingDay: isTradingDay(t),
+      lastTickAt: last?.t ?? null,
+      spot: last?.spot ?? null,
+      firstGo,
+      ticket: watched ? { loggedAt: watched.loggedAt, side: watched.side, entry: watched.entry ?? null, stop: watched.stop ?? null, target: watched.target ?? null, closed: watched.status === 'CLOSED' } : null
+    });
+  }
+
   function stepShadow(bar) {
     const s = shadow;
     const sign = s.side === 'LONG' ? 1 : -1;
     const hitStop = sign > 0 ? bar.l <= s.stop : bar.h >= s.stop;
     const hitTarget = sign > 0 ? bar.h >= s.target : bar.l <= s.target;
-    const timeUp = istMinutes(bar.t) >= COPILOT_TIMES.shadowExit;
+    const timeUp = istMinutes(bar.t) >= COPILOT_TIMES.shadowExit || (Number.isFinite(s.timeExitAt) && bar.t + 60_000 >= s.timeExitAt);
     if (!hitStop && !hitTarget && !timeUp) return;
     const exit = hitStop ? s.stop : hitTarget ? s.target : bar.c;
     const result = hitStop ? 'STOP' : hitTarget ? 'TARGET' : 'TIME';
     Object.assign(s, { status: 'CLOSED', exit, exitT: bar.t, exitTime: istTimeStr(bar.t), result, points: Math.round(sign * (exit - s.entry) * 10) / 10 });
     try { journal('copilot', { event: 'SHADOW_EXIT', shadow: s }); } catch { /* ignore */ }
     alert('shadow', 'info', `PAPER shadow closed · ${result}`, `${s.points >= 0 ? '+' : ''}${s.points} pts (${s.entry} → ${exit})`, 'shadow:exit', 0);
+    syncOutcome();
   }
 
   /** The latest trade plan the user logged on the Manual tab today, if still open. */
@@ -214,7 +273,11 @@ export function createCopilot({
     const ticket = [...rows].reverse().find(r => r.event === 'TICKET');
     if (!ticket) { watched = null; return; }
     const closed = rows.some(r => r.event === 'TRADE' && r.timestamp > ticket.timestamp);
-    if (closed) { if (watched) watched.status = 'CLOSED'; return; }
+    if (closed) {
+      if (!watched || watched.loggedAt !== ticket.timestamp) watched = { loggedAt: ticket.timestamp, side: ticket.side, entry: ticket.entry, stop: ticket.stop, target: ticket.target, trail: null, targetHit: false };
+      watched.status = 'CLOSED';
+      return;
+    }
     if (!watched || watched.loggedAt !== ticket.timestamp) {
       watched = { loggedAt: ticket.timestamp, side: ticket.side, entry: ticket.entry, stop: ticket.stop, target: ticket.target, status: 'OPEN', trail: null, targetHit: false };
     }
@@ -225,17 +288,28 @@ export function createCopilot({
     const w = watched;
     const sign = w.side === 'LONG' ? 1 : -1;
     if (Number.isFinite(w.stop) && sign * (spot - w.stop) <= 0) {
-      alert('trade', 'action', 'Your stop level is hit', `Nifty ${spot} through your stop ${w.stop}. Your rule: exit without arguing.`, `stop:${w.loggedAt}`, 3 * 60_000);
+      if (alert('trade', 'action', 'Your stop level is hit', `Nifty ${spot} through your stop ${w.stop}. Your rule: exit without arguing.`, `stop:${w.loggedAt}`, 3 * 60_000)) {
+        push('trade', 'STOP HIT · exit now', `Nifty ${spot} through your stop ${w.stop}. Exit without arguing.`, { urgent: true });
+      }
     }
     if (Number.isFinite(w.target) && sign * (spot - w.target) >= 0 && !w.targetHit) {
       w.targetHit = true;
       alert('trade', 'action', 'Target reached', `Nifty ${spot} at your target ${w.target}. Exit, or trail from here.`, `target:${w.loggedAt}`, 0);
+      push('trade', 'TARGET reached', `Nifty ${spot} at your target ${w.target}. Exit, or trail from here.`, { urgent: true });
     }
     if (w.targetHit) {
       w.trail = trailLevel(w.side, bars, w.trail);
       if (w.trail !== null && sign * (spot - w.trail) <= 0) {
-        alert('trade', 'action', 'Trail hit', `Nifty ${spot} through the trail ${w.trail} (last 1-min ${w.side === 'LONG' ? 'low − 5' : 'high + 5'}).`, `trail:${w.loggedAt}`, 3 * 60_000);
+        if (alert('trade', 'action', 'Trail hit', `Nifty ${spot} through the trail ${w.trail} (last 1-min ${w.side === 'LONG' ? 'low − 5' : 'high + 5'}).`, `trail:${w.loggedAt}`, 3 * 60_000)) {
+          push('trade', 'TRAIL hit · exit now', `Nifty ${spot} through the trail ${w.trail}.`, { urgent: true });
+        }
       }
+    }
+    const exitAt = (firstGo && w.side === firstGo.side && w.loggedAt >= firstGo.barAt ? firstGo.timeExitAt : w.loggedAt + TIME_EXIT_MS);
+    if (now() >= exitAt && !w.timeExitSent) {
+      w.timeExitSent = true;
+      alert('trade', 'action', 'Time exit', `60 minutes are up and neither stop nor target was hit. Exit at market.`, `timeexit:${w.loggedAt}`, 0);
+      push('trade', 'TIME EXIT · exit now', '60 minutes are up. Exit at market, then save the trade.', { urgent: true });
     }
   }
 
@@ -276,6 +350,11 @@ export function createCopilot({
       const prev = ticks[ticks.length - 1];
       ticks.push(tick);
       try { journal('ticks', tick); } catch { /* ignore */ }
+      if (tick.oiLadder && istMinutes(t) >= hhmm(9, 14) && istMinutes(t) < GO_UNTIL_MIN && !done.has('push-live')) {
+        done.add('push-live');
+        try { journal('copilot', { event: 'CHECK_DONE', check: 'push-live' }); } catch { /* ignore */ }
+        push('live', 'System live ✅ watching', `Nifty ${Math.round(tick.spot)}. If no GO alert comes, there is no trade today. No "System live" message by 09:20 = SKIP the day.`, { ttlSec: 1800 });
+      }
       if (prev && minuteOf(prev.t) !== minuteOf(tick.t)) {
         const all = toMinuteBars(ticks);
         const finished = all.filter(b => b.t > (bars[bars.length - 1]?.t ?? 0) && b.t < minuteOf(tick.t));
@@ -352,6 +431,20 @@ export function createCopilot({
           issues.length ? issues.join(' · ') : `zone ${plan.expectedSupport}–${plan.expectedResistance} (${width} pts), ${plan.headline ?? ''}`, 'zone', 0);
       });
     }
+    // phone: the GO window closed with no trade logged; data stopped while the day is still open
+    if (firstGo && t > firstGo.validUntil && !watched) {
+      await once('push-expired', async () => {
+        push('expired', 'GO window closed · no trade today', `Today's GO (${firstGo.side} off ${firstGo.wall}) expired at ${istTimeStr(firstGo.validUntil).slice(0, 5)}. Skipping it is following the plan.`, { ttlSec: 3600 });
+      });
+    }
+    if (!firstGo && !watched && m >= hhmm(9, 15) && m <= GO_UNTIL_MIN) {
+      const last = ticks[ticks.length - 1];
+      const ageMs = last ? t - last.t : Infinity;
+      if (ageMs > 2 * 60_000 && (last || m >= hhmm(9, 20))) {
+        const a = alert('data', 'action', 'Feed stopped', last ? `No price for ${Math.round(ageMs / 60_000)} min. No GO can be seen until the app tab is live again.` : 'No prices since the open. Open the app tab and check the token.', 'push:feed', 15 * 60_000);
+        if (a) push('feed', 'Feed stopped · no alerts possible', a.message, { ttlSec: 900 });
+      }
+    }
     if (m >= COPILOT_TIMES.eod) {
       await once('eod', async () => {
         const path = writeEod();
@@ -405,7 +498,7 @@ export function createCopilot({
         ? trades.map(r => `- ${r.view ?? '?'} ${r.strike ?? ''} ${r.optionType ?? ''} ${r.entryTime}→${r.exitTime} · ₹${r.gross} gross${r.charges ? `, net ₹${Math.round((r.gross - r.charges) * 100) / 100}` : ''} · Nifty ${r.excursion?.spotIn ?? '?'}→${r.excursion?.spotOut ?? '?'} · best ${r.excursion?.mfe ?? '?'} / worst ${r.excursion?.mae ?? '?'} pts · feelings ${JSON.stringify(r.feelings ?? {})}${r.setup ? ` · setup: ${r.setup}` : ''}${r.stop ? ` · stop ${r.stop}` : ''}${r.exitDriver ? ` · exit: ${r.exitDriver}${r.exitNote ? ` (${r.exitNote})` : ''}` : ''}${r.lesson ? ` · lesson: ${r.lesson}` : ''}`)
         : [`- none saved${tickets.length ? ` (${tickets.length} ticket(s) logged: paste the Kite lines in the Manual tab to complete them)` : ''}`]),
       '',
-      '## PAPER shadow (your system, mechanical: first confirmed setup, room ≥ 30, wall defended)',
+      '## PAPER shadow (today\'s GO, mechanical: day rule, target/stop, 60-min exit)',
       shadow
         ? `- ${shadow.side} ${shadow.entryTime} entry ${shadow.entry}, stop ${shadow.stop}, target ${shadow.target} → ${shadow.status === 'CLOSED' ? `${shadow.result} ${shadow.points >= 0 ? '+' : ''}${shadow.points} pts at ${shadow.exitTime}` : 'still open at report time'}`
         : '- no qualifying setup today',
@@ -449,6 +542,7 @@ export function createCopilot({
       alerts: alerts.slice(-60),
       shadow,
       watched,
+      decision: decision(),
       ticksToday: ticks.length,
       checksDone: [...done],
       pulse: pulses[pulses.length - 1] ?? null,
@@ -470,8 +564,12 @@ export function createCopilot({
     return { day, ticks: ticks.filter(x => x.t > since).map(x => ({ t: x.t, spot: x.spot, oiLadder: x.oiLadder ?? null })) };
   }
 
-  return { onState, tickClock, status, tickList, writeEod, inbox, _internals: { get ticks() { return ticks; } } };
+  return { onState, tickClock, status, decision, tickList, writeEod, inbox, _internals: { get ticks() { return ticks; } } };
 }
 
+/** Where the server's co-pilot sends phone-worthy moments (ops/routes.mjs wires ops/remote.mjs). */
+let pushSink = () => {};
+export function setCopilotPush(fn) { pushSink = typeof fn === 'function' ? fn : () => {}; }
+
 /** The server process's single co-pilot. */
-export const copilot = createCopilot();
+export const copilot = createCopilot({ push: (...args) => { try { pushSink(...args); } catch (err) { console.warn('[Ops] push:', err.message); } } });

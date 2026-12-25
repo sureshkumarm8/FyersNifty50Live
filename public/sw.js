@@ -1,5 +1,5 @@
 
-const CACHE_NAME = 'nifty50-live-v4-2026-08-28';
+const CACHE_NAME = 'nifty50-live-v5-2026-12-25';
 
 const PRECACHE = ['/', '/index.html'];
 
@@ -80,4 +80,42 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Scripts, styles, modules, source files: always straight from the network.
+});
+
+/**
+ * PHONE ALERTS (2026-12-25): the Mac's co-pilot sends Web Push through ops/remote.mjs.
+ * Payload: { kind, title, body, urgent, tag, url, at }. A GO keeps the screen until it is
+ * dismissed (requireInteraction, where the platform supports it) and vibrates hard.
+ */
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: 'Nifty50Ops', body: event.data ? event.data.text() : '' }; }
+  const urgent = !!data.urgent;
+  const title = data.title || 'Nifty50Ops';
+  const options = {
+    body: data.body || '',
+    tag: data.tag || 'ops',
+    renotify: true,
+    requireInteraction: urgent,
+    vibrate: urgent ? [400, 150, 400, 150, 400, 150, 800] : [200],
+    timestamp: data.at || Date.now(),
+    data: { url: data.url || '/?decision=1' }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || '/?decision=1', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (new URL(c.url).origin === self.location.origin && 'focus' in c) {
+          c.postMessage({ type: 'ops-decision-refresh' });
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow ? self.clients.openWindow(target) : undefined;
+    })
+  );
 });
