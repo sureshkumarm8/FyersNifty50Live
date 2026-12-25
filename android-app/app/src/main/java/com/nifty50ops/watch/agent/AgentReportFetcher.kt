@@ -87,10 +87,23 @@ object AgentReportFetcher {
         io.launch { fetchOneSuspend(app, name, force) }
     }
 
-    /** Called immediately when a GO fires (local or adopted remote). */
+    /**
+     * Called when a GO fires (local or adopted remote). The Mac posts the `go` report within ~30 s of the
+     * GO, so poll at +0, +15, +30, +45, +60, +90 and +120 s and stop as soon as today's report is there.
+     */
     fun fetchGoAfterGo(ctx: Context) {
-        fetchOne(ctx, "go", force = true)
+        val app = ctx.applicationContext
+        goRetry?.cancel()
+        goRetry = io.launch {
+            for (waitMs in GO_RETRY_DELAYS_MS) {
+                kotlinx.coroutines.delay(waitMs)
+                fetchOneSuspend(app, "go", force = true)
+                if (_state.value.go.status == ReportStatus.OK) break
+            }
+        }
     }
+    private val GO_RETRY_DELAYS_MS = longArrayOf(0, 15_000, 15_000, 15_000, 15_000, 30_000, 30_000)
+    @Volatile private var goRetry: kotlinx.coroutines.Job? = null
 
     /** Refresh all Agent screen reports (brief, go, review, health) honoring the 2-min throttle. */
     suspend fun refreshAgentReports(ctx: Context) = withContext(Dispatchers.IO) {

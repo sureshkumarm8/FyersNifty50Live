@@ -543,7 +543,10 @@ object WatchRepository {
                 appCtx?.let { saveStopHitDay(it, day) }
                 manualKey = null
             }
-            tradeAlertSink(ev, isReplay)
+            // The engine (Watcher.watchTrade) already rings STOP HIT (on touch, repeating), TARGET, TRAIL and
+            // TIME EXIT for the logged trade. Only the 15-minute "no progress" check is new information, so it
+            // is the one guard state that notifies; the others still drive the day lock and the journal draft.
+            if (ev.state == TradeAlertState.TIME_CHECK) tradeAlertSink(ev, isReplay)
         }
         if (!isReplay) appCtx?.let { saveTradeAlerts(it, day) }
     }
