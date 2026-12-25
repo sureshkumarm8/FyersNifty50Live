@@ -23,6 +23,7 @@
  * writes only its own journal streams (ticks, copilot) and copilot-eod.md.
  */
 
+import { gunzipSync } from 'node:zlib';
 import { appendJournal, readJournal, writeJournalFile } from './journal.mjs';
 import { istDateStr, istMinutes, istTimeStr, hhmm, isTradingDay } from './time.mjs';
 import { wallContext } from '../services/oiWalls.ts';
@@ -46,6 +47,17 @@ export const COPILOT_TIMES = Object.freeze({
 });
 
 const MAX_ALERTS = 200;
+
+const NOOP_SYNC = Object.freeze({
+  postEvent: async () => null,
+  pollEvents: async () => [],
+  postPresence: async () => false,
+  getPresence: async () => null,
+  postReport: async () => false,
+  getTicks: async () => null,
+  status: () => ({ configured: false, lastPollAt: null, lastError: null, phone: null, serverNow: null })
+});
+const ticketTime = r => r?.loggedAt ?? r?.timestamp;
 
 /**
  * A tick is market data only inside the session and only if it is believable.
@@ -88,7 +100,8 @@ export function createCopilot({
   writeFile = writeJournalFile,
   now = () => Date.now(),
   params = DEFAULT_SETUP_PARAMS,
-  push = () => {}
+  push = () => {},
+  sync = NOOP_SYNC
 } = {}) {
   let day = null;
   let ticks = [];
@@ -103,8 +116,13 @@ export function createCopilot({
   let lastQuoteAt = 0;
   let missingLadderRun = 0;
   let pulses = [];
+  let lastPremarketBody = null;
+  let lastEodMd = null;
+  let lastPresenceGetAt = -Infinity;
   const raised = new Map();   // alert key -> last raised ms (dedupe)
   const done = new Set();     // daily one-shot checks
+  const postedOpens = new Set();
+  const postedCloses = new Set();
 
   const alert = (kind, severity, title, message, key = `${kind}:${title}`, everyMs = 10 * 60_000) => {
     const at = now();
@@ -135,8 +153,13 @@ export function createCopilot({
     lastQuoteAt = 0;
     missingLadderRun = 0;
     pulses = [];
+    lastPremarketBody = null;
+    lastEodMd = null;
+    lastPresenceGetAt = -Infinity;
     raised.clear();
     done.clear();
+    postedOpens.clear();
+    postedCloses.clear();
     // A restarted server rebuilds the day from its own tick record.
     try {
       const rows = read('ticks', { date: d, limit: 0 })
@@ -196,10 +219,8 @@ export function createCopilot({
             shadow = { status: 'OPEN', side: p.side, wall: p.wall, entry: p.entry, stop: p.stop, target: p.target, entryT: ev.t, entryTime: istTimeStr(ev.t), timeExitAt: firstGo.timeExitAt };
             try { journal('copilot', { event: 'SHADOW_ENTRY', shadow }); } catch { /* ignore */ }
           }
-          if (now() <= firstGo.validUntil) {
-            const d = decision();
-            push('go', d.title, d.lines.slice(0, 3).join('\n'), { urgent: true, ttlSec: Math.max(30, Math.round((firstGo.validUntil - now()) / 1000)) });
-          }
+          postGoEvent(firstGo);
+          raiseGoPush(firstGo);
         }
       }
     }
@@ -266,20 +287,129 @@ export function createCopilot({
     syncOutcome();
   }
 
+  /** One GO push per day across both local detection and remote adoption. */
+  function raiseGoPush(go) {
+    if (!go || now() > go.validUntil || done.has('push-go')) return;
+    done.add('push-go');
+    try { journal('copilot', { event: 'CHECK_DONE', check: 'push-go' }); } catch { /* ignore */ }
+    const d = decision();
+    push('go', d.title, d.lines.slice(0, 3).join('\n'), { urgent: true, ttlSec: Math.max(30, Math.round((go.validUntil - now()) / 1000)) });
+  }
+
+  /** Publish locally detected GO once per day (never during tick replay). */
+  function postGoEvent(go) {
+    if (!go || done.has('sync-go')) return;
+    done.add('sync-go');
+    try { journal('copilot', { event: 'CHECK_DONE', check: 'sync-go' }); } catch { /* ignore */ }
+    Promise.resolve(sync.postEvent('GO', {
+      side: go.side, wall: go.wall, entry: go.entry, stop: go.stop, target: go.target, barAt: go.barAt
+    })).catch(() => {});
+  }
+
+  /** Apply remote sync events in seq order (SYNC_PROTOCOL.md merge rules). */
+  function applyRemote(incoming) {
+    if (!Array.isArray(incoming) || !incoming.length) return;
+    const d = istDateStr(now());
+    if (d !== day) resetDay(d);
+    for (const ev of incoming) {
+      if (!ev || (ev.day && ev.day !== day)) continue;
+      if (ev.type === 'GO') {
+        const g = ev.data;
+        if (!g || (g.side !== 'LONG' && g.side !== 'SHORT') || !Number.isFinite(g.wall) || !Number.isFinite(g.entry) || !Number.isFinite(g.stop) || !Number.isFinite(g.target) || !Number.isFinite(g.barAt)) continue;
+        if (firstGo && g.barAt >= firstGo.barAt) continue;
+        firstGo = makeFirstGo({ side: g.side, wall: g.wall, entry: g.entry, stop: g.stop, target: g.target }, g.barAt);
+        try { journal('copilot', { event: 'FIRST_GO', go: firstGo, source: 'remote' }); } catch { /* ignore */ }
+        // Re-derive the PAPER shadow from the adopted GO over completed bars after barAt.
+        shadow = {
+          status: 'OPEN',
+          side: firstGo.side,
+          wall: firstGo.wall,
+          entry: firstGo.entry,
+          stop: firstGo.stop,
+          target: firstGo.target,
+          entryT: firstGo.barAt,
+          entryTime: istTimeStr(firstGo.barAt),
+          timeExitAt: firstGo.timeExitAt
+        };
+        try { journal('copilot', { event: 'SHADOW_ENTRY', shadow, source: 'remote' }); } catch { /* ignore */ }
+        for (const b of bars) {
+          if (shadow.status !== 'OPEN') break;
+          if (b.t > shadow.entryT) stepShadow(b);
+        }
+        syncOutcome();
+        raiseGoPush(firstGo);
+      } else if (ev.type === 'TRADE_OPEN') {
+        const td = ev.data;
+        if (!td || (td.side !== 'LONG' && td.side !== 'SHORT') || !Number.isFinite(td.loggedAt)) continue;
+        let rows = [];
+        try { rows = read('manual', { date: day, limit: 0 }); } catch { /* ignore */ }
+        if (!rows.some(r => r.event === 'TICKET' && ticketTime(r) === td.loggedAt)) {
+          try {
+            journal('manual', {
+              event: 'TICKET',
+              side: td.side,
+              entry: td.entry ?? null,
+              stop: td.stop ?? null,
+              target: td.target ?? null,
+              loggedAt: td.loggedAt,
+              source: 'phone'
+            });
+          } catch { /* ignore */ }
+        }
+        refreshWatched();
+      } else if (ev.type === 'TRADE_CLOSE') {
+        const td = ev.data;
+        if (!td || !Number.isFinite(td.loggedAt) || !Number.isFinite(td.closedAt)) continue;
+        let rows = [];
+        try { rows = read('manual', { date: day, limit: 0 }); } catch { /* ignore */ }
+        if (!rows.some(r => r.event === 'TICKET_CLOSED' && r.ticketAt === td.loggedAt)) {
+          try {
+            journal('manual', {
+              event: 'TICKET_CLOSED',
+              ticketAt: td.loggedAt,
+              closedAt: td.closedAt,
+              source: 'phone'
+            });
+          } catch { /* ignore */ }
+        }
+        refreshWatched();
+      }
+    }
+  }
+
   /** The latest trade plan the user logged on the Manual tab today, if still open. */
   function refreshWatched() {
     let rows = [];
     try { rows = read('manual', { date: day, limit: 0 }); } catch { return; }
     const ticket = [...rows].reverse().find(r => r.event === 'TICKET');
     if (!ticket) { watched = null; return; }
-    const closed = rows.some(r => r.event === 'TRADE' && r.timestamp > ticket.timestamp);
-    if (closed) {
-      if (!watched || watched.loggedAt !== ticket.timestamp) watched = { loggedAt: ticket.timestamp, side: ticket.side, entry: ticket.entry, stop: ticket.stop, target: ticket.target, trail: null, targetHit: false };
+    const tAt = ticketTime(ticket);
+    const tradeClose = rows.find(r => r.event === 'TRADE' && r.timestamp > tAt);
+    const phoneClose = rows.find(r => r.event === 'TICKET_CLOSED' && r.ticketAt === tAt);
+    const closed = Boolean(tradeClose || phoneClose);
+    const isPhoneOpen = ticket.source === 'phone';
+    const isPhoneClose = !tradeClose && phoneClose?.source === 'phone';
+
+    if (!watched || watched.loggedAt !== tAt) {
+      watched = { loggedAt: tAt, side: ticket.side, entry: ticket.entry, stop: ticket.stop, target: ticket.target, status: closed ? 'CLOSED' : 'OPEN', trail: null, targetHit: false };
+    } else if (closed) {
       watched.status = 'CLOSED';
-      return;
     }
-    if (!watched || watched.loggedAt !== ticket.timestamp) {
-      watched = { loggedAt: ticket.timestamp, side: ticket.side, entry: ticket.entry, stop: ticket.stop, target: ticket.target, status: 'OPEN', trail: null, targetHit: false };
+
+    if (!isPhoneOpen && Number.isFinite(tAt) && !postedOpens.has(tAt)) {
+      postedOpens.add(tAt);
+      Promise.resolve(sync.postEvent('TRADE_OPEN', {
+        side: ticket.side,
+        entry: Number.isFinite(ticket.entry) ? ticket.entry : null,
+        stop: Number.isFinite(ticket.stop) ? ticket.stop : null,
+        target: Number.isFinite(ticket.target) ? ticket.target : null,
+        loggedAt: tAt
+      })).catch(() => {});
+    }
+    if (closed && !isPhoneClose && Number.isFinite(tAt) && !postedCloses.has(tAt)) {
+      postedCloses.add(tAt);
+      const closedAt = tradeClose?.timestamp ?? phoneClose?.closedAt ?? now();
+      Promise.resolve(sync.postEvent('TRADE_CLOSE', { loggedAt: tAt, closedAt })).catch(() => {});
     }
   }
 
@@ -367,7 +497,7 @@ export function createCopilot({
   }
 
   /** Once-a-day checks; `ctx` gives the morning data the copilot cannot see itself. */
-  async function tickClock({ state, premarketRows, preflight, chartsToday, repullCharts } = {}) {
+  async function tickClock({ state, premarketRows, preflight, chartsToday, repullCharts, journalRecord } = {}) {
     const t = now();
     const d = istDateStr(t);
     if (d !== day) resetDay(d);
@@ -449,7 +579,56 @@ export function createCopilot({
       await once('eod', async () => {
         const path = writeEod();
         alert('eod', 'info', 'End-of-day report written', path, 'eod', 0);
+        if (lastEodMd) {
+          await Promise.resolve(sync.postReport('eod', 'text/markdown', lastEodMd, d)).catch(() => {});
+        }
       });
+    }
+    // --- Device sync (best-effort, never blocks the watcher) ---
+    if (m >= COPILOT_TIMES.morningFrom && premarketRows) {
+      const plan = [...premarketRows].reverse().find(r => Number.isFinite(r?.expectedSupport));
+      if (plan) {
+        const body = JSON.stringify(plan);
+        if (body !== lastPremarketBody) {
+          const ok = await Promise.resolve(sync.postReport('premarket', 'application/json', body, d)).catch(() => false);
+          if (ok !== false) lastPremarketBody = body;
+        }
+      }
+    }
+    if (m >= SESSION_FROM && m <= hhmm(15, 36)) {
+      const last = ticks[ticks.length - 1];
+      const live = Boolean(last && t - last.t <= 90_000);
+      const dec = decision();
+      await Promise.resolve(sync.postPresence({
+        device: 'mac',
+        at: t,
+        feed: { live, lastTickAt: last?.t ?? null, ticks: ticks.length },
+        decision: dec ? { state: dec.state, title: dec.title } : null,
+        app: 'mac-web'
+      })).catch(() => {});
+      const incoming = await Promise.resolve(sync.pollEvents()).catch(() => []);
+      if (Array.isArray(incoming) && incoming.length) applyRemote(incoming);
+      if (t - lastPresenceGetAt >= 2 * 60_000) {
+        lastPresenceGetAt = t;
+        await Promise.resolve(sync.getPresence()).catch(() => null);
+      }
+    }
+    if (m >= COPILOT_TIMES.eod && journalRecord) {
+      await once('sync-journal', async () => {
+        const trades = (await Promise.resolve(journalRecord()).catch(() => null)) || [];
+        await Promise.resolve(sync.postReport('journal', 'application/json', JSON.stringify(trades), d)).catch(() => {});
+      });
+    }
+    if (m >= hhmm(15, 45) && !done.has('sync-phone-ticks')) {
+      const res = await Promise.resolve(sync.getTicks(d)).catch(() => null);
+      if (res && res.encoding === 'gzip-base64' && typeof res.body === 'string') {
+        try {
+          const jsonl = gunzipSync(Buffer.from(res.body, 'base64')).toString('utf8');
+          writeFile('ticks-phone.jsonl', jsonl, d);
+          done.add('sync-phone-ticks');
+          try { journal('copilot', { event: 'CHECK_DONE', check: 'sync-phone-ticks' }); } catch { /* ignore */ }
+        } catch { /* retry on next tickClock if corrupt */ }
+      }
     }
   }
 
@@ -518,7 +697,9 @@ export function createCopilot({
       '_One day is not evidence. The 6-day replay of 2026-11-27 showed no mechanical edge (49% win, −297 pts); keep judging the system on many days._',
       ''
     ];
-    return writeFile('copilot-eod.md', lines.join('\n'), day);
+    const md = lines.join('\n');
+    lastEodMd = md;
+    return writeFile('copilot-eod.md', md, day);
   }
 
   function status() {
@@ -546,7 +727,8 @@ export function createCopilot({
       ticksToday: ticks.length,
       checksDone: [...done],
       pulse: pulses[pulses.length - 1] ?? null,
-      pulses: pulses.slice(-30)
+      pulses: pulses.slice(-30),
+      sync: sync.status()
     };
   }
 
@@ -564,12 +746,28 @@ export function createCopilot({
     return { day, ticks: ticks.filter(x => x.t > since).map(x => ({ t: x.t, spot: x.spot, oiLadder: x.oiLadder ?? null })) };
   }
 
-  return { onState, tickClock, status, decision, tickList, writeEod, inbox, _internals: { get ticks() { return ticks; } } };
+  return { onState, tickClock, status, decision, tickList, writeEod, inbox, applyRemote, _internals: { get ticks() { return ticks; } } };
 }
 
 /** Where the server's co-pilot sends phone-worthy moments (ops/routes.mjs wires ops/remote.mjs). */
 let pushSink = () => {};
 export function setCopilotPush(fn) { pushSink = typeof fn === 'function' ? fn : () => {}; }
 
+/** Where the server's co-pilot syncs facts with the phone (ops/routes.mjs wires ops/sync.mjs). */
+let syncSink = NOOP_SYNC;
+export function setCopilotSync(s) { syncSink = s && typeof s.postEvent === 'function' ? s : NOOP_SYNC; }
+const syncProxy = {
+  postEvent: (...a) => syncSink.postEvent(...a),
+  pollEvents: (...a) => syncSink.pollEvents(...a),
+  postPresence: (...a) => syncSink.postPresence(...a),
+  getPresence: (...a) => syncSink.getPresence(...a),
+  postReport: (...a) => syncSink.postReport(...a),
+  getTicks: (...a) => syncSink.getTicks(...a),
+  status: () => syncSink.status()
+};
+
 /** The server process's single co-pilot. */
-export const copilot = createCopilot({ push: (...args) => { try { pushSink(...args); } catch (err) { console.warn('[Ops] push:', err.message); } } });
+export const copilot = createCopilot({
+  push: (...args) => { try { pushSink(...args); } catch (err) { console.warn('[Ops] push:', err.message); } },
+  sync: syncProxy
+});
