@@ -66,20 +66,32 @@ private val Card = RoundedCornerShape(20.dp)
 
 @Composable
 fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, modifier: Modifier = Modifier) {
+    val manual by com.nifty50ops.watch.data.WatchRepository.manual.collectAsState()
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (manual.lock?.locked == true) {
+            Column(
+                Modifier.fillMaxWidth().clip(Card)
+                    .background(Ink.stop.copy(alpha = 0.14f))
+                    .border(1.dp, Ink.stop.copy(alpha = 0.7f), Card)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("DAY LOCKED", style = MaterialTheme.typography.labelSmall, color = Ink.stop)
+                Text(manual.lock!!.reason, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Ink.stop)
+            }
+        }
         val d = ui.decision
         if (d != null) {
             DecisionHero(d, ui.now)
             if (d.state == DayState.GO || d.state == DayState.IN_TRADE || (d.state == DayState.MISSED && d.go != null)) LevelsGrid(d, ui.now)
-            ActionRow(d, onEntered)
+            ActionRow(d, ui.goSkippedBarAt, onEntered)
         }
         PeerChip(ui.peer)
         MarketCard(ui)
         // the Manual engine's wall map (same card as the Manual screen), under the Nifty card
-        val manual by com.nifty50ops.watch.data.WatchRepository.manual.collectAsState()
         manual.snapshot?.let { com.nifty50ops.watch.ui.manual.WallMapCard(it) }
     }
 }
@@ -196,14 +208,29 @@ fun LevelsGrid(d: DayDecision, now: Long) {
 }
 
 @Composable
-fun ActionRow(d: DayDecision, onEntered: () -> Unit) {
-    when (d.state) {
-        DayState.GO -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+fun ActionRow(d: DayDecision, goSkippedBarAt: Long? = null, onEntered: () -> Unit) {
+    val skipped = d.go?.let { goSkippedBarAt == it.barAt } == true && d.ticket == null
+    when {
+        skipped -> {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(Ink.surface2)
+                    .border(1.dp, Ink.done.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .padding(14.dp)
+            ) {
+                Text("Skipped · following the plan", color = Ink.done, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("One choice per GO. Recorded for today's paper twin.", color = Ink.muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        d.state == DayState.GO -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onEntered, colors = ButtonDefaults.buttonColors(containerColor = Ink.go), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(54.dp)) {
                 Text("I entered", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
+            OutlinedButton(onClick = { WatchRepository.skipGo() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(54.dp)) {
+                Text("Skip", color = Ink.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
         }
-        DayState.IN_TRADE -> OutlinedButton(onClick = { WatchRepository.closeTrade() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(50.dp)) {
+        d.state == DayState.IN_TRADE -> OutlinedButton(onClick = { WatchRepository.closeTrade() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(50.dp)) {
             Text("I'm out · close the trade", color = Ink.text, fontWeight = FontWeight.SemiBold)
         }
         else -> {}

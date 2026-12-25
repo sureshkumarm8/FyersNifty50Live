@@ -67,18 +67,26 @@ class GoAlarmActivity : ComponentActivity() {
                         if (d != null) {
                             DecisionHero(d, now)
                             if (d.go != null || d.ticket != null) LevelsGrid(d, now)
+                            val alreadySkipped = d.go?.let { ui.goSkippedBarAt == it.barAt } == true && d.ticket == null
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val go = d.go
-                                if (d.state == DayState.GO && go != null) {
+                                if (d.state == DayState.GO && go != null && !alreadySkipped) {
                                     Button(onClick = {
                                         WatchRepository.logTrade(go.side, go.entry, go.stop, go.target)
                                         Notifier.stopAlarm(this@GoAlarmActivity); finish()
                                     }, colors = ButtonDefaults.buttonColors(containerColor = Ink.go), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(58.dp)) {
                                         Text("I entered", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                                     }
-                                }
-                                OutlinedButton(onClick = { Notifier.stopAlarm(this@GoAlarmActivity); finish() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(58.dp)) {
-                                    Text(if (d.state == DayState.GO) "Skip" else "OK", color = Ink.text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                    OutlinedButton(onClick = {
+                                        WatchRepository.skipGo()
+                                        Notifier.stopAlarm(this@GoAlarmActivity); finish()
+                                    }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(58.dp)) {
+                                        Text("Skip", color = Ink.text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { Notifier.stopAlarm(this@GoAlarmActivity); finish() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(58.dp)) {
+                                        Text(if (alreadySkipped) "Skipped · OK" else "OK", color = Ink.text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                    }
                                 }
                             }
                             Text("Real orders are placed by you in Paytm Money. This app only reads prices.", color = Ink.faint, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())

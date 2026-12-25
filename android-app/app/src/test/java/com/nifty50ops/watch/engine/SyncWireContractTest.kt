@@ -47,6 +47,9 @@ class SyncWireContractTest {
                 add(SyncWire.event("TRADE_OPEN", SyncWire.tradeOpen(Side.SHORT, 25390.6, 25405.0, 25360.6, ist("09:58:30")), ist("09:58:31"), dev, rnd))
                 add(SyncWire.event("TRADE_OPEN", SyncWire.tradeOpen(Side.LONG, null, null, null, ist("11:00:00")), ist("11:00:01"), dev, rnd))
                 add(SyncWire.event("TRADE_CLOSE", SyncWire.tradeClose(ist("11:00:00"), ist("11:20:00")), ist("11:20:01"), dev, rnd))
+                // v1.2: GO_SKIP events (null reason and explicit reason)
+                add(SyncWire.event("GO_SKIP", SyncWire.goSkip(Side.SHORT, ist("09:56:00"), null), ist("09:58:00"), dev, rnd))
+                add(SyncWire.event("GO_SKIP", SyncWire.goSkip(Side.LONG, ist("10:05:00"), "late fill risk"), ist("10:06:10"), dev, rnd))
                 // v1.1: a journal trade built exactly as the phone's journal screen does (engine + SyncWire)
                 run {
                     val E = com.nifty50ops.watch.engine.manual.ManualEngine
@@ -89,5 +92,24 @@ class SyncWireContractTest {
         assertEquals("Mac TRADE_OPEN adopted", SyncWire.Applied.TICKET, results[1])
         assertEquals("Mac TRADE_CLOSE closes it", SyncWire.Applied.TICKET, results[2])
         assertTrue("ticket closed", w.ticket!!.closed)
+    }
+
+    @Test
+    fun goSkipContractShape_andReasonClamping() {
+        val barAt = ist("09:56:00")
+        val withNull = SyncWire.goSkip(Side.SHORT, barAt, null)
+        assertEquals("SHORT", withNull["side"]!!.jsonPrimitive.content)
+        assertEquals(barAt, withNull["barAt"]!!.jsonPrimitive.longOrNull)
+        assertTrue(withNull["reason"] is JsonNull)
+
+        val longReason = "x".repeat(250)
+        val clamped = SyncWire.goSkip(Side.LONG, barAt, longReason)
+        assertEquals("LONG", clamped["side"]!!.jsonPrimitive.content)
+        assertEquals(200, clamped["reason"]!!.jsonPrimitive.content.length)
+
+        val ev = SyncWire.event("GO_SKIP", withNull, ist("09:57:30"), "phone-test", Random(1))
+        assertEquals("GO_SKIP", ev["type"]!!.jsonPrimitive.content)
+        assertEquals(1, ev["v"]!!.jsonPrimitive.content.toInt())
+        assertEquals("phone", ev["device"]!!.jsonPrimitive.content)
     }
 }

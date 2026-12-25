@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
         android:label="Nifty50 Watch"
         android:icon="@mipmap/ic_launcher"
@@ -42,5 +44,22 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Watches the Nifty market during trading hours (09:00-15:35 IST) and rings an alarm when the user's trading plan gives a signal. Read-only market data; no orders." />
         </service>
+
+        <receiver
+            android:name=".agent.DayRunnerReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".agent.GoActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".agent.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
