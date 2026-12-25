@@ -1,0 +1,991 @@
+{
+ "day": "2026-12-14",
+ "ticks": 233,
+ "events": [
+  {
+   "t": 1797219540000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 26000,
+   "spot": 25989.15,
+   "plan": null
+  },
+  {
+   "t": 1797219600000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 26000,
+   "spot": 25989.15,
+   "plan": null
+  },
+  {
+   "t": 1797219960000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 26000,
+   "spot": 25979.3,
+   "plan": null
+  },
+  {
+   "t": 1797219960000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 26000,
+   "spot": 25979.3,
+   "plan": null
+  },
+  {
+   "t": 1797219960000,
+   "side": "SHORT",
+   "stage": "CONFIRMED",
+   "wall": 26000,
+   "spot": 25979.3,
+   "plan": {
+    "entry": 25979.3,
+    "stop": 26005,
+    "target": 25949.3,
+    "room": 79.3,
+    "roomOk": true,
+    "targetCapped": false,
+    "stopCapped": false,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797220500000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25917.85,
+   "plan": null
+  },
+  {
+   "t": 1797220680000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25929.25,
+   "plan": null
+  },
+  {
+   "t": 1797220680000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25929.25,
+   "plan": null
+  },
+  {
+   "t": 1797220680000,
+   "side": "LONG",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25929.25,
+   "plan": {
+    "entry": 25929.3,
+    "stop": 25899.3,
+    "target": 25959.3,
+    "room": 70.8,
+    "roomOk": true,
+    "targetCapped": false,
+    "stopCapped": true,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797220920000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25916.8,
+   "plan": null
+  },
+  {
+   "t": 1797220980000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25937.65,
+   "plan": null
+  },
+  {
+   "t": 1797220980000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25937.65,
+   "plan": null
+  },
+  {
+   "t": 1797220980000,
+   "side": "LONG",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25937.65,
+   "plan": {
+    "entry": 25937.7,
+    "stop": 25907.7,
+    "target": 25967.7,
+    "room": 62.3,
+    "roomOk": true,
+    "targetCapped": false,
+    "stopCapped": true,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797221100000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25913.9,
+   "plan": null
+  },
+  {
+   "t": 1797221280000,
+   "side": "LONG",
+   "stage": "FAILED",
+   "wall": 25900,
+   "spot": 25892.6,
+   "plan": null
+  },
+  {
+   "t": 1797221760000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25913.65,
+   "plan": null
+  },
+  {
+   "t": 1797221820000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25921.55,
+   "plan": null
+  },
+  {
+   "t": 1797221820000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25921.55,
+   "plan": null
+  },
+  {
+   "t": 1797222180000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25916.95,
+   "plan": null
+  },
+  {
+   "t": 1797222180000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25916.95,
+   "plan": null
+  },
+  {
+   "t": 1797222180000,
+   "side": "LONG",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25916.95,
+   "plan": {
+    "entry": 25917,
+    "stop": 25895,
+    "target": 25947,
+    "room": 83,
+    "roomOk": true,
+    "targetCapped": false,
+    "stopCapped": false,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797222300000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25920.25,
+   "plan": null
+  },
+  {
+   "t": 1797222420000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25911.55,
+   "plan": null
+  },
+  {
+   "t": 1797222420000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25911.55,
+   "plan": null
+  },
+  {
+   "t": 1797222660000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25899.2,
+   "plan": null
+  },
+  {
+   "t": 1797222720000,
+   "side": "LONG",
+   "stage": "FAILED",
+   "wall": 25900,
+   "spot": 25889.8,
+   "plan": null
+  },
+  {
+   "t": 1797222720000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25889.8,
+   "plan": null
+  },
+  {
+   "t": 1797222720000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25889.8,
+   "plan": null
+  },
+  {
+   "t": 1797222780000,
+   "side": "SHORT",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25881.9,
+   "plan": {
+    "entry": 25881.9,
+    "stop": 25905,
+    "target": 25855,
+    "room": 31.9,
+    "roomOk": true,
+    "targetCapped": true,
+    "stopCapped": false,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797222840000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25893.45,
+   "plan": null
+  },
+  {
+   "t": 1797222900000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25910.6,
+   "plan": null
+  },
+  {
+   "t": 1797222900000,
+   "side": "SHORT",
+   "stage": "FAILED",
+   "wall": 25900,
+   "spot": 25910.6,
+   "plan": null
+  },
+  {
+   "t": 1797222960000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25911.6,
+   "plan": null
+  },
+  {
+   "t": 1797222960000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25911.6,
+   "plan": null
+  },
+  {
+   "t": 1797223020000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25898.05,
+   "plan": null
+  },
+  {
+   "t": 1797223080000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25902.9,
+   "plan": null
+  },
+  {
+   "t": 1797223080000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25902.9,
+   "plan": null
+  },
+  {
+   "t": 1797223080000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25902.9,
+   "plan": null
+  },
+  {
+   "t": 1797223080000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25902.9,
+   "plan": null
+  },
+  {
+   "t": 1797223140000,
+   "side": "LONG",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25910.75,
+   "plan": {
+    "entry": 25910.8,
+    "stop": 25895,
+    "target": 25940.8,
+    "room": 89.3,
+    "roomOk": true,
+    "targetCapped": false,
+    "stopCapped": false,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797223140000,
+   "side": "SHORT",
+   "stage": "FAILED",
+   "wall": 25900,
+   "spot": 25910.75,
+   "plan": null
+  },
+  {
+   "t": 1797223200000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25919.05,
+   "plan": null
+  },
+  {
+   "t": 1797223260000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25925.5,
+   "plan": null
+  },
+  {
+   "t": 1797223320000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25931,
+   "plan": null
+  },
+  {
+   "t": 1797223320000,
+   "side": "LONG",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25931,
+   "plan": {
+    "entry": 25931,
+    "stop": 25901,
+    "target": 25961,
+    "room": 69,
+    "roomOk": true,
+    "targetCapped": false,
+    "stopCapped": true,
+    "wallDefended": false
+   }
+  },
+  {
+   "t": 1797223440000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25917.1,
+   "plan": null
+  },
+  {
+   "t": 1797223500000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25927.9,
+   "plan": null
+  },
+  {
+   "t": 1797223500000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25927.9,
+   "plan": null
+  },
+  {
+   "t": 1797223500000,
+   "side": "LONG",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25927.9,
+   "plan": {
+    "entry": 25927.9,
+    "stop": 25897.9,
+    "target": 25945,
+    "room": 22.1,
+    "roomOk": false,
+    "targetCapped": true,
+    "stopCapped": true,
+    "wallDefended": false
+   }
+  },
+  {
+   "t": 1797223500000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 25950,
+   "spot": 25927.9,
+   "plan": null
+  },
+  {
+   "t": 1797223680000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25950,
+   "spot": 25943.25,
+   "plan": null
+  },
+  {
+   "t": 1797223680000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25950,
+   "spot": 25943.25,
+   "plan": null
+  },
+  {
+   "t": 1797223800000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25924.1,
+   "plan": null
+  },
+  {
+   "t": 1797223800000,
+   "side": "SHORT",
+   "stage": "CONFIRMED",
+   "wall": 25950,
+   "spot": 25924.1,
+   "plan": {
+    "entry": 25924.1,
+    "stop": 25954.1,
+    "target": 25905,
+    "room": 24.1,
+    "roomOk": false,
+    "targetCapped": true,
+    "stopCapped": true,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797223920000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25913.2,
+   "plan": null
+  },
+  {
+   "t": 1797224040000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25914.55,
+   "plan": null
+  },
+  {
+   "t": 1797224160000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25912.5,
+   "plan": null
+  },
+  {
+   "t": 1797224160000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25912.5,
+   "plan": null
+  },
+  {
+   "t": 1797224340000,
+   "side": "LONG",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25930.25,
+   "plan": {
+    "entry": 25930.3,
+    "stop": 25900.3,
+    "target": 25945,
+    "room": 19.8,
+    "roomOk": false,
+    "targetCapped": true,
+    "stopCapped": true,
+    "wallDefended": false
+   }
+  },
+  {
+   "t": 1797224340000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 25950,
+   "spot": 25930.25,
+   "plan": null
+  },
+  {
+   "t": 1797224460000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25950,
+   "spot": 25925.75,
+   "plan": null
+  },
+  {
+   "t": 1797224460000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25950,
+   "spot": 25925.75,
+   "plan": null
+  },
+  {
+   "t": 1797224460000,
+   "side": "SHORT",
+   "stage": "CONFIRMED",
+   "wall": 25950,
+   "spot": 25925.75,
+   "plan": {
+    "entry": 25925.8,
+    "stop": 25955,
+    "target": 25905,
+    "room": 25.8,
+    "roomOk": false,
+    "targetCapped": true,
+    "stopCapped": false,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797224520000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25913.05,
+   "plan": null
+  },
+  {
+   "t": 1797224580000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25915.8,
+   "plan": null
+  },
+  {
+   "t": 1797224580000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25915.8,
+   "plan": null
+  },
+  {
+   "t": 1797224700000,
+   "side": "LONG",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25934.95,
+   "plan": {
+    "entry": 25935,
+    "stop": 25905,
+    "target": 25945,
+    "room": 15,
+    "roomOk": false,
+    "targetCapped": true,
+    "stopCapped": true,
+    "wallDefended": false
+   }
+  },
+  {
+   "t": 1797224700000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 25950,
+   "spot": 25934.95,
+   "plan": null
+  },
+  {
+   "t": 1797224760000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25950,
+   "spot": 25932.7,
+   "plan": null
+  },
+  {
+   "t": 1797224820000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25950,
+   "spot": 25930.3,
+   "plan": null
+  },
+  {
+   "t": 1797224940000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25922.15,
+   "plan": null
+  },
+  {
+   "t": 1797224940000,
+   "side": "SHORT",
+   "stage": "CONFIRMED",
+   "wall": 25950,
+   "spot": 25922.15,
+   "plan": {
+    "entry": 25922.2,
+    "stop": 25952.2,
+    "target": 25905,
+    "room": 22.2,
+    "roomOk": false,
+    "targetCapped": true,
+    "stopCapped": true,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797225060000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25903.55,
+   "plan": null
+  },
+  {
+   "t": 1797225120000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25898.1,
+   "plan": null
+  },
+  {
+   "t": 1797225180000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25898.45,
+   "plan": null
+  },
+  {
+   "t": 1797225180000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25898.45,
+   "plan": null
+  },
+  {
+   "t": 1797225180000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25898.45,
+   "plan": null
+  },
+  {
+   "t": 1797225180000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25898.45,
+   "plan": null
+  },
+  {
+   "t": 1797225300000,
+   "side": "LONG",
+   "stage": "FAILED",
+   "wall": 25900,
+   "spot": 25888.95,
+   "plan": null
+  },
+  {
+   "t": 1797225300000,
+   "side": "SHORT",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25888.95,
+   "plan": {
+    "entry": 25889,
+    "stop": 25905,
+    "target": 25859,
+    "room": 39,
+    "roomOk": true,
+    "targetCapped": false,
+    "stopCapped": false,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797225360000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25889.9,
+   "plan": null
+  },
+  {
+   "t": 1797225480000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25885.1,
+   "plan": null
+  },
+  {
+   "t": 1797225480000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25885.1,
+   "plan": null
+  },
+  {
+   "t": 1797225720000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25893.55,
+   "plan": null
+  },
+  {
+   "t": 1797225720000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25893.55,
+   "plan": null
+  },
+  {
+   "t": 1797225780000,
+   "side": "SHORT",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25883.2,
+   "plan": {
+    "entry": 25883.2,
+    "stop": 25905,
+    "target": 25855,
+    "room": 33.2,
+    "roomOk": true,
+    "targetCapped": true,
+    "stopCapped": false,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797225840000,
+   "side": "SHORT",
+   "stage": "AT_WALL",
+   "wall": 25900,
+   "spot": 25879.9,
+   "plan": null
+  },
+  {
+   "t": 1797225900000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25850,
+   "spot": 25872.9,
+   "plan": null
+  },
+  {
+   "t": 1797225900000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25872.9,
+   "plan": null
+  },
+  {
+   "t": 1797225900000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25872.9,
+   "plan": null
+  },
+  {
+   "t": 1797225960000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25850,
+   "spot": 25879.65,
+   "plan": null
+  },
+  {
+   "t": 1797225960000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25850,
+   "spot": 25879.65,
+   "plan": null
+  },
+  {
+   "t": 1797226080000,
+   "side": "LONG",
+   "stage": "CONFIRMED",
+   "wall": 25850,
+   "spot": 25887.6,
+   "plan": {
+    "entry": 25887.6,
+    "stop": 25857.6,
+    "target": 25895,
+    "room": 12.4,
+    "roomOk": false,
+    "targetCapped": true,
+    "stopCapped": true,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797226200000,
+   "side": "SHORT",
+   "stage": "STALLING",
+   "wall": 25900,
+   "spot": 25889.9,
+   "plan": null
+  },
+  {
+   "t": 1797226200000,
+   "side": "SHORT",
+   "stage": "TURNING",
+   "wall": 25900,
+   "spot": 25889.9,
+   "plan": null
+  },
+  {
+   "t": 1797237240000,
+   "side": "LONG",
+   "stage": "AT_WALL",
+   "wall": 25850,
+   "spot": 25868.9,
+   "plan": null
+  },
+  {
+   "t": 1797237240000,
+   "side": "SHORT",
+   "stage": "CONFIRMED",
+   "wall": 25900,
+   "spot": 25868.9,
+   "plan": {
+    "entry": 25868.9,
+    "stop": 25898.9,
+    "target": 25855,
+    "room": 18.9,
+    "roomOk": false,
+    "targetCapped": true,
+    "stopCapped": true,
+    "wallDefended": true
+   }
+  },
+  {
+   "t": 1797241260000,
+   "side": "LONG",
+   "stage": "STALLING",
+   "wall": 25850,
+   "spot": 25852.4,
+   "plan": null
+  },
+  {
+   "t": 1797241260000,
+   "side": "LONG",
+   "stage": "TURNING",
+   "wall": 25850,
+   "spot": 25852.4,
+   "plan": null
+  }
+ ],
+ "firstGo": {
+  "side": "SHORT",
+  "wall": 25900,
+  "entry": 25881.9,
+  "stop": 25905,
+  "target": 25855,
+  "barAt": 1797222780000
+ },
+ "shadow": {
+  "result": "STOP",
+  "points": -23.1,
+  "exitT": 1797222900000
+ },
+ "timeline": [
+  {
+   "at": 1797219558709,
+   "state": "WAITING",
+   "title": "Waiting · window opens 09:20"
+  },
+  {
+   "at": 1797220226189,
+   "state": "WAITING",
+   "title": "No GO yet · nothing to do"
+  },
+  {
+   "at": 1797222871321,
+   "state": "GO",
+   "title": "GO · SHORT now"
+  },
+  {
+   "at": 1797222959191,
+   "state": "MISSED",
+   "title": "GO void · do not chase"
+  },
+  {
+   "at": 1797223023360,
+   "state": "MISSED",
+   "title": "Missed · no trade today"
+  }
+ ]
+}
