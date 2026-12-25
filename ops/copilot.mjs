@@ -203,7 +203,8 @@ export function createCopilot({
         }
       }
     }
-    if (shadow?.status === 'OPEN' && !replaying) stepShadow(bar);
+    // bars after the entry bar only (as scorePlan): the confirming bar's own wick is not the trade
+    if (shadow?.status === 'OPEN' && !replaying && bar.t > shadow.entryT) stepShadow(bar);
     // One Market Pulse per completed minute (also rebuilt on reload, not journalled twice).
     const p = buildPulse(ticks, bar.t + 59_999);
     if (p) {
