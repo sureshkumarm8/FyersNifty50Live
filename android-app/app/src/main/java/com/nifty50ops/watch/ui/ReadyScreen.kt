@@ -35,9 +35,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +58,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.nifty50ops.watch.Notifier
 import com.nifty50ops.watch.WatchService
+import com.nifty50ops.watch.agent.DayRunner
+import com.nifty50ops.watch.agent.SelfCheckCollector
 import com.nifty50ops.watch.data.Clock
 import com.nifty50ops.watch.data.LiveFeed
 import com.nifty50ops.watch.data.Options
@@ -88,14 +93,39 @@ fun ReadyScreen(onLogin: () -> Unit) {
     var autostartDone by remember { mutableStateOf(prefs.getBoolean("autostart", false)) }
 
     @Suppress("UNUSED_VARIABLE") val t = tick
+    val settings by Prefs.settings.collectAsState()
     val loggedIn = Paytm.loggedInToday()
     val notif = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     val fullScreen = Notifier.canFullScreen(ctx)
     val battery = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ctx.packageName)
+    val exactAlarms = SelfCheckCollector.canScheduleExactAlarms(ctx)
     val running = WatchService.running
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Do these once; then each morning only the Paytm login.", style = MaterialTheme.typography.bodyMedium, color = Ink.muted)
+
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.surface).border(1.dp, Ink.line, RoundedCornerShape(16.dp)).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Start watching automatically at 09:00", style = MaterialTheme.typography.titleMedium, color = Ink.text)
+                Text(
+                    if (exactAlarms) "Starts WatchService on NSE trading days if logged in; otherwise notifies you to log in."
+                    else "Exact alarm permission off — falls back to approximate timing until allowed below.",
+                    style = MaterialTheme.typography.bodySmall, color = Ink.muted
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = settings.autoStartNineAm,
+                onCheckedChange = { on ->
+                    Prefs.update(ctx) { it.copy(autoStartNineAm = on) }
+                    DayRunner.syncSchedule(ctx)
+                },
+                colors = SwitchDefaults.colors(checkedTrackColor = Ink.go)
+            )
+        }
 
         Step(1, "Paytm login (today)", if (loggedIn) "Logged in at ${istClock(Paytm.session!!.savedAt)} · read-only token" else if (Paytm.expired) "Expired — log in again" else "You type the OTP on Paytm's own page", loggedIn, if (loggedIn) "Again" else "Log in", onClick = onLogin)
         Step(2, "Notifications", if (notif) "Allowed" else "Needed for the GO alarm", notif, "Allow") {
@@ -104,22 +134,25 @@ fun ReadyScreen(onLogin: () -> Unit) {
         Step(3, "Alarm over the lock screen", if (fullScreen) "Allowed" else "Lets the GO page open on a locked phone", fullScreen, "Allow") {
             if (Build.VERSION.SDK_INT >= 34) ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}")))
         }
-        Step(4, "Battery: no restrictions", if (battery) "Unrestricted" else "Otherwise the phone pauses the watcher", battery, "Fix") {
+        Step(4, "Exact alarms (09:00 runner)", if (exactAlarms) "Allowed" else "Needed to start watching right at 09:00 IST", exactAlarms, "Allow") {
+            SelfCheckCollector.openExactAlarmSettings(ctx)
+        }
+        Step(5, "Battery: no restrictions", if (battery) "Unrestricted" else "Otherwise the phone pauses the watcher", battery, "Fix") {
             @SuppressLint("BatteryLife")
             val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
             ctx.startActivity(i)
         }
-        Step(5, "HyperOS: Autostart on", if (autostartDone) "Marked done" else "Xiaomi stops apps without it. Turn Autostart on for Nifty50 Watch, then come back.", autostartDone, if (autostartDone) "Open" else "Open") {
+        Step(6, "HyperOS: Autostart on", if (autostartDone) "Marked done" else "Xiaomi stops apps without it. Turn Autostart on for Nifty50 Watch, then come back.", autostartDone, "Open") {
             openAutostart(ctx); prefs.edit().putBoolean("autostart", true).apply(); autostartDone = true
         }
-        Step(6, "Test the GO alarm", "Rings in 5 s. Lock the phone now to see it over the lock screen.", null, "Test") {
+        Step(7, "Test the GO alarm", "Rings in 5 s. Lock the phone now to see it over the lock screen.", null, "Test") {
             scope.launch {
                 delay(5_000)
                 val d = WatchRepository.ui.value.decision
                 Notifier.alert(ctx, WatchAlert(AlertKind.GO, "TEST · GO SHORT now", "This is a test alarm.", true, Clock.now()), d?.copy(title = "TEST · GO alarm works", go = d.go), replay = false)
             }
         }
-        Step(7, "Test the live feed", feedTest ?: if (loggedIn) "One reading from Paytm now" else "Log in first", null, "Read", enabled = loggedIn) {
+        Step(8, "Test the live feed", feedTest ?: if (loggedIn) "One reading from Paytm now" else "Log in first", null, "Read", enabled = loggedIn) {
             feedTest = "Reading…"
             scope.launch {
                 val r = withContext(Dispatchers.IO) { LiveFeed.read(ctx) }

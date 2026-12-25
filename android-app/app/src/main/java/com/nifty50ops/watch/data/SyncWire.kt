@@ -40,6 +40,13 @@ object SyncWire {
 
     fun tradeClose(loggedAt: Long, closedAt: Long): JsonObject = buildJsonObject { put("loggedAt", loggedAt); put("closedAt", closedAt) }
 
+    /** v1.2 GO_SKIP: trader tapped Skip on today's GO. reason is <= 200 chars or null. */
+    fun goSkip(side: Side, barAt: Long, reason: String? = null): JsonObject = buildJsonObject {
+        put("side", side.name)
+        put("barAt", barAt)
+        if (reason == null) put("reason", JsonNull) else put("reason", reason.take(200))
+    }
+
     fun feed(live: Boolean, lastTickAt: Long?, ticks: Int): JsonObject = buildJsonObject { put("live", live); put("lastTickAt", lastTickAt); put("ticks", ticks) }
 
     fun decision(state: String, title: String): JsonObject = buildJsonObject { put("state", state); put("title", title) }
@@ -75,9 +82,9 @@ object SyncWire {
         put("lesson", lesson); put("row", row.take(2000))
     }
 
-    enum class Applied { NONE, GO, TICKET }
+    enum class Applied { NONE, GO, TICKET, SKIP }
 
-    /** Merge rules 1–3 for one incoming event. A malformed event is skipped (NONE), never throwing. */
+    /** Merge rules 1–3 (+ v1.2 GO_SKIP) for one incoming event. A malformed event is skipped (NONE), never throwing. */
     fun apply(w: Watcher, ev: JsonObject, now: Long): Applied {
         val type = ev["type"]?.jsonPrimitive?.content ?: return Applied.NONE
         val data = ev["data"] as? JsonObject ?: return Applied.NONE
@@ -96,6 +103,10 @@ object SyncWire {
                 if (w.adoptTicket(side, num("entry"), num("stop"), num("target"), long("loggedAt") ?: return Applied.NONE)) Applied.TICKET else Applied.NONE
             }
             "TRADE_CLOSE" -> if (w.closeTicketAt(long("loggedAt") ?: return Applied.NONE)) Applied.TICKET else Applied.NONE
+            "GO_SKIP" -> {
+                val barAt = long("barAt") ?: return Applied.NONE
+                if (w.skipGo(barAt)) Applied.SKIP else Applied.NONE
+            }
             else -> Applied.NONE
         }
     }

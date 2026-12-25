@@ -89,11 +89,17 @@ import androidx.compose.material.icons.filled.VisibilityOff
 /** The app: navigation drawer (all screens), top bar, content, alert banner. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppShell(startDest: String? = null) {
+fun AppShell(startDest: String? = null, deepLink: String? = null, onDeepLinkConsumed: () -> Unit = {}) {
     val ctx = LocalContext.current
     val ui by WatchRepository.ui.collectAsState()
     val settings by Prefs.settings.collectAsState()
     var destId by rememberSaveable { mutableStateOf(startDest ?: Dest.Decision.id) }
+    LaunchedEffect(deepLink) {
+        if (!deepLink.isNullOrBlank()) {
+            destId = deepLink
+            onDeepLinkConsumed()
+        }
+    }
     val dest = Dest.byId(destId)
     var entering by remember { mutableStateOf(false) }
     var unlockedUntil by remember { mutableLongStateOf(0L) }
@@ -118,6 +124,8 @@ fun AppShell(startDest: String? = null) {
                 when {
                     gate -> FocusGate(ui.decision!!, dest.label, onBack = { destId = Dest.Decision.id }, onUnlock = { unlockedUntil = System.currentTimeMillis() + Focus.UNLOCK_MS })
                     dest == Dest.Decision -> HomeScreen(ui, onEntered = { entering = true })
+                    dest == Dest.Agent -> AgentScreen(onNavigate = { target -> destId = target }, onOpenPaperTwin = { destId = Dest.PaperTwin.id })
+                    dest == Dest.PaperTwin -> PaperTwinScreen(ui)
                     dest == Dest.Today -> TodayScreen(ui)
                     dest == Dest.Replay -> ReplayScreen(ui)
                     dest == Dest.FromTheMac -> FromTheMacScreen(ctx)
@@ -130,7 +138,8 @@ fun AppShell(startDest: String? = null) {
                     dest == Dest.Journal -> {
                         val manual by WatchRepository.manual.collectAsState()
                         val day = manual.day.ifEmpty { com.nifty50ops.watch.engine.istDate(ui.now) }
-                        com.nifty50ops.watch.ui.manual.JournalScreen(day, manual.dayTicks, manual.watched?.stop, onSave = { list ->
+                        val draft = remember(day, ui.firstGo, ui.decision?.ticket) { WatchRepository.currentJournalDraft(ctx, day) }
+                        com.nifty50ops.watch.ui.manual.JournalScreen(day, manual.dayTicks, manual.watched?.stop, draft = draft, onSave = { list ->
                             list.forEach { j -> WatchRepository.saveJournalTrade(ctx, day, j.trip, j.ex, j.charges, j.stop, j.feelings, j.setupType, j.setup, j.confirmed, j.exitDriver, j.exitNote, j.rules, j.lesson, j.row) }
                         })
                     }

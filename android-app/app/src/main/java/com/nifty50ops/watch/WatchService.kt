@@ -65,6 +65,7 @@ class WatchService : Service() {
             Paytm.load(this)
             Sync.init(this)
             WatchRepository.alertSink = { a, d, replay -> Notifier.alert(this, a, d, replay) }
+            WatchRepository.tradeAlertSink = { ev, replay -> Notifier.tradeGuardAlert(this, ev, replay) }
             WatchRepository.liveStart(this)
             loop = scope.launch { run() }
         }
@@ -97,6 +98,7 @@ class WatchService : Service() {
             if (!marketDay || m > 15 * 60 + 36) {
                 // before stopping, upload today's ticks once per trading day between 15:36 and 15:40
                 if (marketDay && m in (15 * 60 + 36)..(15 * 60 + 40)) {
+                    WatchRepository.finalizePaperTwin(this@WatchService, istDate(now))
                     // a few tries: this is the only upload of the day before the service stops
                     for (attempt in 1..3) { if (Sync.uploadTicks(this, istDate(now))) break; delay(5_000) }
                 }

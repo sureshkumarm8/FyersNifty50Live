@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nifty50ops.watch.agent.JournalDraft
 import com.nifty50ops.watch.engine.Tick
 import com.nifty50ops.watch.engine.fmtIn
 import com.nifty50ops.watch.engine.manual.Excursion
@@ -62,16 +63,23 @@ data class JournalSave(
  * worst Nifty move from the phone's own ticks → one review form → the scalping-journal row(s) → Save.
  */
 @Composable
-fun JournalScreen(day: String, dayTicks: List<Tick>, defaultStop: Double?, onSave: (List<JournalSave>) -> Unit, modifier: Modifier = Modifier) {
+fun JournalScreen(
+    day: String,
+    dayTicks: List<Tick>,
+    defaultStop: Double?,
+    onSave: (List<JournalSave>) -> Unit,
+    modifier: Modifier = Modifier,
+    draft: JournalDraft? = null
+) {
     val clip = LocalClipboardManager.current
     var paste by rememberSaveable { mutableStateOf("") }
     var charges by rememberSaveable { mutableStateOf("") }
-    var stop by rememberSaveable { mutableStateOf(defaultStop?.let { num(it) } ?: "") }
-    var setupType by rememberSaveable { mutableStateOf("") }
-    var setupNote by rememberSaveable { mutableStateOf("") }
-    var confirmed by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var exitDriver by rememberSaveable { mutableStateOf("") }
-    var exitNote by rememberSaveable { mutableStateOf("") }
+    var stop by rememberSaveable(draft?.stop, defaultStop) { mutableStateOf((draft?.stop ?: defaultStop)?.let { num(it) } ?: "") }
+    var setupType by rememberSaveable(draft?.setupType) { mutableStateOf(draft?.setupType ?: "") }
+    var setupNote by rememberSaveable(draft?.setupNote) { mutableStateOf(draft?.setupNote ?: "") }
+    var confirmed by rememberSaveable(draft?.confirmed) { mutableStateOf<Boolean?>(draft?.confirmed) }
+    var exitDriver by rememberSaveable(draft?.exitDriver) { mutableStateOf(draft?.exitDriver ?: "") }
+    var exitNote by rememberSaveable(draft?.exitNote) { mutableStateOf(draft?.exitNote ?: "") }
     var before by rememberSaveable { mutableStateOf<Int?>(null) }
     var worst by rememberSaveable { mutableStateOf<Int?>(null) }
     var after by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -94,6 +102,14 @@ fun JournalScreen(day: String, dayTicks: List<Tick>, defaultStop: Double?, onSav
     val missing = ManualEngine.missingFields(MissingInput(stopD, setupType, exitDriver, before, worst, after, lesson, chargesD))
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (draft != null) {
+            Text(
+                "Draft pre-filled from today's GO (${draft.setupNote}). Paste your Kite fills and add feelings + lesson.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.done,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.done.copy(alpha = 0.12f)).padding(10.dp)
+            )
+        }
         Section("1 · KITE EXECUTED ORDERS") {
             Text("Paytm Money / Kite → Orders → Executed: copy the lines and paste them here.", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             OutlinedTextField(paste, { paste = it; saved = false }, placeholder = { Text("09:42:07  SELL  NIFTY … CE NFO  MIS  65 / 65  236.15  COMPLETE", fontSize = 11.sp) },

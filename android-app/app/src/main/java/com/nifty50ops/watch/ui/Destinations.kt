@@ -41,6 +41,10 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
     data object Login : Dest("login", "Paytm login", Icons.Filled.Login, Group.SYSTEM)
     /** Native Manual (2026-12-25): the web Manual tab from the phone's own feed. */
     data object ManualNative : Dest("manual-native", "Manual", Icons.Filled.EditNote, Group.TRADE)
+    /** v1.2 autonomous agent screen: self-check + brief / go / review / health reports. */
+    data object Agent : Dest("agent", "Agent", Icons.Filled.SmartToy, Group.TRADE)
+    /** v1.2 paper twin screen: today's system vs you + 10-session scoreboard. */
+    data object PaperTwin : Dest("paper-twin", "Paper twin", Icons.Filled.Science, Group.TRADE)
     /** Journal form, opened from Manual (not in the drawer). */
     data object Journal : Dest("journal", "Journal", Icons.Filled.EditNote, Group.TRADE)
     data object FromTheMac : Dest("from-mac", "From the Mac", Icons.Filled.Timeline, Group.RESEARCH)
@@ -66,7 +70,7 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
         // lazy: Dest's companion is initialised while the Decision/Today objects are still being
         // created, so an eager list held null for them (crash on start, 2026-12-25)
         val all: List<Dest> by lazy { listOf(
-            Decision, Today, Ready, ManualNative, FromTheMac,
+            Decision, Agent, PaperTwin, Today, Ready, ManualNative, FromTheMac,
             Cockpit, Stocks, Options, History,
             PreMarket, Ai, Vision, Paper, Replay,
             AutoTrade, Ops, Manual, WebSettings, AppSettings
