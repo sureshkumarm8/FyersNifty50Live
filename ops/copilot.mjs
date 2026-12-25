@@ -392,6 +392,24 @@ export function createCopilot({
           } catch { /* ignore */ }
         }
         refreshWatched();
+      } else if (ev.type === 'SKIP') {
+        // v1.2: trader tapped Skip on today's GO (phone)
+        const sk = ev.data;
+        if (!sk || (sk.side !== 'LONG' && sk.side !== 'SHORT') || !Number.isFinite(sk.barAt)) continue;
+        let rows = [];
+        try { rows = read('manual', { date: day, limit: 0 }); } catch { /* ignore */ }
+        // Write once per barAt (idempotent, same style as JOURNAL_TRADE)
+        if (!rows.some(r => r.event === 'SKIP' && r.barAt === sk.barAt && r.side === sk.side)) {
+          try {
+            journal('manual', {
+              event: 'SKIP',
+              side: sk.side,
+              barAt: sk.barAt,
+              reason: sk.reason ?? null,
+              source: 'phone'
+            });
+          } catch { /* ignore */ }
+        }
       }
     }
   }
