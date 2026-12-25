@@ -31,6 +31,10 @@ fun istClock(t: Long, seconds: Boolean = false): String {
     return if (seconds) "$hh:$mm:$ss" else "$hh:$mm"
 }
 
+/** "Fri 25 Dec 2026" in IST — the day a decision belongs to (a replay shows the replayed day). */
+fun istDayLabel(t: Long): String = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.of("Asia/Kolkata"))
+    .format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy", java.util.Locale.ENGLISH))
+
 /** YYYY-MM-DD in IST. */
 fun istDate(t: Long): String = java.time.Instant.ofEpochMilli(t + IST_OFFSET_MS).toString().substring(0, 10)
 

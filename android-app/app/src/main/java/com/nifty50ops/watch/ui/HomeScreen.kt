@@ -55,6 +55,7 @@ import com.nifty50ops.watch.engine.Plan
 import com.nifty50ops.watch.engine.Side
 import com.nifty50ops.watch.engine.fmtIn
 import com.nifty50ops.watch.engine.istClock
+import com.nifty50ops.watch.engine.istDayLabel
 import com.nifty50ops.watch.engine.num
 import com.nifty50ops.watch.ui.theme.Ink
 import com.nifty50ops.watch.ui.theme.Numbers
@@ -109,6 +110,8 @@ fun DecisionHero(d: DayDecision, now: Long) {
                 Spacer(Modifier.weight(1f))
                 Text("as of ${istClock(now, true)} IST", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp, fontWeight = FontWeight.Medium), color = Ink.faint)
             }
+            // the day this decision is for (the replayed day in replay mode)
+            Text(istDayLabel(now), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = Ink.text.copy(alpha = 0.75f), modifier = Modifier.padding(start = 16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stateWord(d), style = MaterialTheme.typography.displaySmall.copy(fontSize = 44.sp), color = tone)

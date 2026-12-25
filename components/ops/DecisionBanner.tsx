@@ -38,6 +38,8 @@ const TONE: Record<Tone, { box: string; badge: string; dot: string }> = {
 };
 const LABEL: Record<string, string> = { CLOSED: 'CLOSED', PRE: 'PRE-OPEN', NO_DATA: 'NO DATA', WAITING: 'WAIT', GO: 'GO', MISSED: 'NO TRADE', IN_TRADE: 'IN TRADE', DONE: 'DONE', NO_TRADE: 'NO TRADE' };
 
+/** "Fri 25 Dec" in IST: the day the decision belongs to. */
+const dayLabel = (t: number) => new Date(t).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
 const clock = (t: number) => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
 const marketHoursNow = () => {
   const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
@@ -231,13 +233,14 @@ export default function DecisionBanner() {
             {goLeft > 0 ? `${Math.floor(goLeft / 60_000)}:${String(Math.floor((goLeft % 60_000) / 1000)).padStart(2, '0')}` : 'closed'}
           </span>
         )}
+        {d && <span className="shrink-0 text-[11px] font-semibold text-slate-400">{dayLabel(local ? d.asOf : publishedAt ?? d.asOf)}</span>}
         <span className={`shrink-0 h-2 w-2 rounded-full ${T.dot} ${urgent ? 'animate-pulse' : ''}`} />
       </button>
       {expanded && (
         <div className="px-3 pb-3 -mt-1 text-xs space-y-1">
           {lines.map((l, i) => <div key={i} className={i === 0 ? 'text-slate-100 font-semibold' : 'text-slate-300'}>{l}</div>)}
           <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-            {d && <span>as of {clock(local ? d.asOf : publishedAt ?? d.asOf)}{d.spot ? ` · Nifty ${Math.round(d.spot).toLocaleString('en-IN')}` : ''}</span>}
+            {d && <span>{dayLabel(local ? d.asOf : publishedAt ?? d.asOf)} · as of {clock(local ? d.asOf : publishedAt ?? d.asOf)}{d.spot ? ` · Nifty ${Math.round(d.spot).toLocaleString('en-IN')}` : ''}</span>}
             {local && link && (
               link.configured
                 ? <span>📱 {link.phones} phone(s){link.lastPublishAt ? ` · published ${Math.max(0, Math.round((Date.now() - link.lastPublishAt) / 1000))}s ago` : ''}{link.lastError ? ` · ⚠ ${link.lastError}` : ''}</span>
