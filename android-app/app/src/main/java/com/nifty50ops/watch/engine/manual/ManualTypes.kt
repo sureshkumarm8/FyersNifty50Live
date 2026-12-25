@@ -50,7 +50,7 @@ data class OiChange(val rows: List<OiChangeRow>, val thenT: Long?, val nowT: Lon
 enum class MarketPhase { CLOSED, PRE_OPEN, OPENING, WINDOW, LATE }
 /** word: the TS DecisionWord text exactly ("MARKET CLOSED", "SETUP CONFIRMED", …); tone ∈ slate|sky|amber|emerald|rose|violet */
 data class ManualDecision(val word: String, val tone: String, val line: String, val plan: SetupPlan?)
-data class RecordTrade(val date: String, val side: Side?, val net: Double?, val gross: Double?, val spotPts: Double?, val rulesKept: Int, val rulesBroken: Int, val brokenRules: List<String>?)
+data class RecordTrade(val date: String, val side: Side?, val net: Double?, val gross: Double?, val spotPts: Double?, val rulesKept: Int, val rulesBroken: Int, val brokenRules: List<String>?, val exitDriver: String? = null)
 data class OnTrack(val trades: Int, val wins: Int, val winRate: Double?, val net: Double, val netComplete: Boolean, val rulesPct: Double?, val avgPts: Double?, val sampleGoal: Int, val workOn: List<String>, val verdict: String, val tone: String)
 
 // ---- tradeTicket.ts
