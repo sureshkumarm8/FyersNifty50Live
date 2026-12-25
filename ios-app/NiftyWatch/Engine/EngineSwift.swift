@@ -45,7 +45,7 @@ enum Fmt {
     }
 }
 
-/// Epoch milliseconds (the engine's clock unit).
+/// Epoch milliseconds (the engine's clock unit), synced to Paytm/hub HTTP `Date` headers.
 enum Clock {
-    static func nowMs() -> Int64 { Int64((Date().timeIntervalSince1970 * 1000).rounded()) }
+    static func nowMs() -> Int64 { ExchangeClock.shared.nowMs() }
 }

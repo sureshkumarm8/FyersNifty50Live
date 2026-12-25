@@ -4,6 +4,7 @@ import NiftyEngine
 /// Top bar + a side menu (the Android drawer), one screen at a time.
 struct AppShell: View {
     @EnvironmentObject var model: WatchModel
+    @ObservedObject private var alerts = AlertRouter.shared
     @SceneStorage("dest") private var destId = Dest.decision.rawValue
     @State private var menuOpen = false
 
@@ -15,11 +16,25 @@ struct AppShell: View {
                 if let d = UserDefaults.standard.string(forKey: "launchDest"), Dest(rawValue: d) != nil { destId = d }
                 UserDefaults.standard.removeObject(forKey: "launchDest")
             }
+            .onChange(of: alerts.pendingDest) { _, next in
+                guard let next, Dest(rawValue: next) != nil else { return }
+                destId = next
+                alerts.pendingDest = nil
+            }
             Ink.bg.ignoresSafeArea()
             VStack(spacing: 0) {
                 TopBar(dest: dest, menu: { withAnimation(.snappy) { menuOpen = true } })
                 screen(for: dest)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            if let banner = alerts.banner {
+                VStack {
+                    Spacer()
+                    AlertToast(banner: banner) { alerts.dismissBanner() }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if menuOpen {
                 Color.black.opacity(0.45).ignoresSafeArea()
@@ -28,14 +43,47 @@ struct AppShell: View {
                     .transition(.move(edge: .leading))
             }
         }
+        .animation(.snappy, value: alerts.banner?.id)
     }
 
     @ViewBuilder
     private func screen(for d: Dest) -> some View {
         switch d {
         case .decision: DecisionView(openReplay: { destId = Dest.replay.rawValue })
+        case .today: TodayView()
+        case .ready: WatchSetupView(openLogin: { destId = Dest.paytmLogin.rawValue }, openSettings: { destId = Dest.settings.rawValue })
+        case .fromTheMac: FromTheMacView()
         case .replay: ReplayView(openDecision: { destId = Dest.decision.rawValue })
+        case .paytmLogin: PaytmLoginView(onDone: { destId = Dest.ready.rawValue })
+        case .settings: AppSettingsView(openLogin: { destId = Dest.paytmLogin.rawValue })
         }
+    }
+}
+
+private struct AlertToast: View {
+    let banner: AlertRouter.BannerMessage
+    let onDismiss: () -> Void
+    var body: some View {
+        let color = banner.urgent ? Ink.warn : Ink.done
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(banner.practice ? "[REPLAY] " : "")\(Fmt.clock(banner.at)) · \(banner.title)")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(color)
+                Text(banner.body)
+                    .font(.caption)
+                    .foregroundStyle(Ink.text)
+                    .lineLimit(4)
+            }
+            Spacer(minLength: 4)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(Ink.muted)
+            }.buttonStyle(.plain)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Ink.surface2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(color, lineWidth: 1))
     }
 }
 

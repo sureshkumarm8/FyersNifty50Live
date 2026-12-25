@@ -14,13 +14,18 @@ struct WatchUi {
     var spot: Double?
     var open: Double?
     var walls: WallsAt?
+    var longStage: Stage = .idle
+    var shortStage: Stage = .idle
     var events: [SetupEvent] = []
     var firstGo: FirstGo?
     var shadow: Shadow?
     var alerts: [WatchAlert] = []
     var ticksToday: Int = 0
     var sparkline: [Double] = []
+    var peer: PeerPresence?
     var goSkippedBarAt: Int64?
+    var liveStatus: String = ""
+    var lastLiveTickAtMs: Int64?
 
     var isReplay: Bool { if case .replay = mode { return true } else { return false } }
 }
@@ -48,12 +53,27 @@ final class WatchModel: ObservableObject {
     let replayDays = ["2026-12-24", "2026-12-23", "2026-12-15"]
 
     weak var alertRouter: AlertRouting?
+    /// Fired only for `TradeAlertState.timeCheck` (engine already rings STOP/TARGET/TRAIL/TIME EXIT).
+    var onTradeWatchAlert: ((TradeAlertEvent, Bool) -> Void)?
+
     private(set) var watcher: Watcher
     private var alerts: [WatchAlert] = []
     private var replayTask: Task<Void, Never>?
     private var speed = 30
+    private var peer: PeerPresence?
+    private var liveStatus: String = ""
+    private var lastLiveTickAtMs: Int64?
+    private var stopHitDay: String?
+    private var tradeWatchAlerts = TradeWatchAlerts(initialSent: [], initialTradeKey: nil)
+    private let dayStore: DayStateStore
+    private let tickStore: TickStore
 
-    private init() {
+    /// Optional hook to post sync events (wired by LiveWatch; injectable in tests).
+    var syncEventPoster: ((String, String) -> Void)?
+
+    init(dayStore: DayStateStore = .shared, tickStore: TickStore = .shared) {
+        self.dayStore = dayStore
+        self.tickStore = tickStore
         watcher = AppBridge.shared.makeWatcher { _ in }
         watcher = makeWatcher()
     }
@@ -68,6 +88,9 @@ final class WatchModel: ObservableObject {
     private func onAlert(_ a: WatchAlert) {
         alerts.insert(a, at: 0)
         if alerts.count > 30 { alerts.removeLast() }
+        if ui.mode == .live {
+            dayStore.saveSent(watcher.sentOnce(), day: AppBridge.shared.istDate(t: a.at))
+        }
         // the decision at the moment of the alert (the published one is a moment old)
         alertRouter?.route(a, decision: watcher.decision(now: a.at), practice: ui.isReplay)
     }
@@ -77,6 +100,11 @@ final class WatchModel: ObservableObject {
         let w = watcher
         let ticks = w.ticks as! [Tick]
         let bars = w.bars as! [Bar]
+        let setupEvents = w.events as! [SetupEvent]
+        let stageFor: (Side) -> Stage = { side in
+            guard let ev = setupEvents.last(where: { $0.side == side }) else { return .idle }
+            return (ev.stage == .confirmed || ev.stage == .failed) ? .idle : ev.stage
+        }
         var u = WatchUi()
         u.mode = mode
         u.now = now
@@ -84,13 +112,18 @@ final class WatchModel: ObservableObject {
         u.spot = ticks.last?.spot
         u.open = ticks.last(where: { $0.open != nil })?.open.value ?? ticks.first?.spot
         u.walls = w.walls
-        u.events = Array((w.events as! [SetupEvent]).suffix(80).reversed())
+        u.longStage = stageFor(.long_)
+        u.shortStage = stageFor(.short_)
+        u.events = Array(setupEvents.suffix(80).reversed())
         u.firstGo = w.firstGo
         u.shadow = w.shadow
         u.alerts = alerts
         u.ticksToday = ticks.count
         u.sparkline = bars.suffix(120).map { $0.c }
+        u.peer = peer
         u.goSkippedBarAt = w.goSkippedBarAt.value
+        u.liveStatus = liveStatus
+        u.lastLiveTickAtMs = lastLiveTickAtMs
         ui = u
         didPublish?(u)
     }
@@ -104,6 +137,12 @@ final class WatchModel: ObservableObject {
         let now = ui.now
         if let g = watcher.firstGo, watcher.goSkippedBarAt.value == g.barAt, side == g.side { return } // one choice per GO
         watcher.logTrade(side: side, entry: entry.kotlin, stop: stop.kotlin, target: target.kotlin, at: now)
+        if ui.mode == .live {
+            let day = AppBridge.shared.istDate(t: now)
+            dayStore.saveTicket(watcher.ticket, day: day)
+            let dataJson = SyncBridge.shared.tradeOpenDataJson(side: side, entry: entry.kotlin, stop: stop.kotlin, target: target.kotlin, loggedAt: now)
+            syncEventPoster?("TRADE_OPEN", dataJson)
+        }
         onTradeLogged?(side, entry, stop, target, now)
         publish(mode: ui.mode, now: now)
     }
@@ -111,15 +150,71 @@ final class WatchModel: ObservableObject {
     func skipGo(reason: String? = nil) {
         guard let g = watcher.firstGo else { return }
         guard watcher.skipGo(barAt: g.barAt.kotlin) else { return }
-        onGoSkipped?(g, reason, ui.now)
-        publish(mode: ui.mode, now: ui.now)
+        let now = ui.now
+        if ui.mode == .live {
+            let day = AppBridge.shared.istDate(t: now)
+            dayStore.saveGoSkip(barAt: g.barAt, reason: reason, day: day)
+            let dataJson = SyncBridge.shared.goSkipDataJson(side: g.side, barAt: g.barAt, reason: reason)
+            syncEventPoster?("GO_SKIP", dataJson)
+        }
+        onGoSkipped?(g, reason, now)
+        publish(mode: ui.mode, now: now)
     }
 
     func closeTrade() {
         let t = watcher.ticket
         watcher.closeTrade()
-        if let t { onTradeClosed?(t, ui.now) }
-        publish(mode: ui.mode, now: ui.now)
+        let now = ui.now
+        if ui.mode == .live {
+            let day = AppBridge.shared.istDate(t: now)
+            dayStore.saveTicket(watcher.ticket, day: day)
+            if let t {
+                let dataJson = SyncBridge.shared.tradeCloseDataJson(loggedAt: t.loggedAt, closedAt: now)
+                syncEventPoster?("TRADE_CLOSE", dataJson)
+            }
+        }
+        if let t { onTradeClosed?(t, now) }
+        publish(mode: ui.mode, now: now)
+    }
+
+    /// Notification action "I entered" (works even after a process relaunch).
+    func enterGoFromNotification(side: Side, entry: Double?, stop: Double?, target: Double?, wall: Double, barAt: Int64, confirmedAt: Int64) {
+        let now = ui.mode == .live ? Clock.nowMs() : ui.now
+        let day = AppBridge.shared.istDate(t: now)
+        if ui.mode == .live || !ui.isReplay {
+            if dayStore.loadGoSkip(day: day) == barAt || watcher.goSkippedBarAt.value == barAt { return }
+            if watcher.ticket == nil {
+                watcher.logTrade(side: side, entry: entry.kotlin, stop: stop.kotlin, target: target.kotlin, at: now)
+                dayStore.saveTicket(watcher.ticket, day: day)
+                let dataJson = SyncBridge.shared.tradeOpenDataJson(side: side, entry: entry.kotlin, stop: stop.kotlin, target: target.kotlin, loggedAt: now)
+                syncEventPoster?("TRADE_OPEN", dataJson)
+                onTradeLogged?(side, entry, stop, target, now)
+            }
+        } else {
+            if watcher.goSkippedBarAt.value == barAt { return }
+            if watcher.ticket == nil {
+                watcher.logTrade(side: side, entry: entry.kotlin, stop: stop.kotlin, target: target.kotlin, at: now)
+                onTradeLogged?(side, entry, stop, target, now)
+            }
+        }
+        publish(mode: ui.mode, now: now)
+    }
+
+    /// Notification action "Skip" (works even after a process relaunch).
+    func skipGoFromNotification(side: Side, barAt: Int64, reason: String?) {
+        let now = ui.mode == .live ? Clock.nowMs() : ui.now
+        let day = AppBridge.shared.istDate(t: now)
+        if ui.mode == .live || !ui.isReplay {
+            if dayStore.loadTicket(day: day) != nil || watcher.ticket != nil { return }
+            if dayStore.loadGoSkip(day: day) != nil { return }
+            dayStore.saveGoSkip(barAt: barAt, reason: reason, day: day)
+            _ = watcher.skipGo(barAt: barAt.kotlin)
+            let dataJson = SyncBridge.shared.goSkipDataJson(side: side, barAt: barAt, reason: reason)
+            syncEventPoster?("GO_SKIP", dataJson)
+        } else {
+            _ = watcher.skipGo(barAt: barAt.kotlin)
+        }
+        publish(mode: ui.mode, now: now)
     }
 
     /// Hooks for persistence and sync (live mode only; replay = practice). Set by the live/sync layer.
@@ -129,34 +224,169 @@ final class WatchModel: ObservableObject {
 
     // MARK: - Live feed (driven by the live layer: LiveWatch)
 
+    /// Restore today's saved ticks, ticket, sent alerts, skip, stop-hit flag, and trade alerts, then start live.
+    func beginLiveFromDisk(nowMs: Int64 = Clock.nowMs()) {
+        let day = AppBridge.shared.istDate(t: nowMs)
+        let savedTicks = tickStore.read(day: day)
+        let ticket = dayStore.loadTicket(day: day)
+        let sent = dayStore.loadSent(day: day)
+        let skipped = dayStore.loadGoSkip(day: day)
+        stopHitDay = dayStore.loadStopHitDay(day: day)
+        let ta = dayStore.loadTradeAlerts(day: day)
+        tradeWatchAlerts.restore(key: ta.key, sent: ta.sent, lastExit: ta.lastExit, guardFired: ta.guardFired)
+        beginLive(savedTicks: savedTicks, ticket: ticket, alertsSent: sent, goSkippedBarAt: skipped)
+    }
+
     /// Start a live day from the saved ticks/ticket/alerts (no alerts re-raised), then continue live.
     func beginLive(savedTicks: [Tick], ticket: TradeTicket?, alertsSent: Set<String>, goSkippedBarAt: Int64?) {
         stopReplay(publishIdle: false)
         alerts.removeAll()
         watcher = makeWatcher()
         let now = Clock.nowMs()
+        lastLiveTickAtMs = savedTicks.last?.t
         watcher.restore(saved: savedTicks, now: now, savedTicket: ticket, alertsAlreadySent: alertsSent)
         watcher.restoreGoSkip(barAt: goSkippedBarAt?.kotlin)
+        liveStatus = savedTicks.isEmpty ? "Starting…" : "\(savedTicks.count) readings restored"
         publish(mode: .live, now: now)
     }
 
     func liveTick(_ tick: Tick) {
+        liveTick(tick, status: liveStatus)
+    }
+
+    func liveTick(_ tick: Tick, status: String) {
         guard ui.mode == .live else { return }
+        liveStatus = status
+        lastLiveTickAtMs = tick.t
+        tickStore.append(tick)
         let now = Clock.nowMs()
         watcher.onTick(tick: tick, now: now)
+        evaluateTradeWatch(now: now, isReplay: false)
         publish(mode: .live, now: now)
     }
 
     func liveClock() {
+        liveClock(status: liveStatus)
+    }
+
+    func liveClock(status: String) {
+        liveStatus = status
         guard ui.mode == .live else { return }
         let now = Clock.nowMs()
         watcher.onClock(now: now)
+        evaluateTradeWatch(now: now, isReplay: false)
         publish(mode: .live, now: now)
+    }
+
+    func setLiveStatus(_ status: String) {
+        liveStatus = status
+        if ui.mode == .live {
+            publish(mode: .live, now: Clock.nowMs())
+        }
     }
 
     func endLive() {
         guard ui.mode == .live else { return }
+        liveStatus = ""
         publish(mode: .idle, now: Clock.nowMs())
+    }
+
+    // MARK: - Sync helpers (network runs off main actor in LiveWatch)
+
+    struct SyncSnapshot {
+        let feedLive: Bool
+        let lastTickAt: Int64?
+        let ticks: Int
+        let decisionState: String
+        let decisionTitle: String
+        let goDataToPost: String?
+    }
+
+    func makeSyncSnapshot(nowMs: Int64 = Clock.nowMs()) -> SyncSnapshot {
+        let w = watcher
+        let ticks = w.ticks as! [Tick]
+        let last = ticks.last
+        let d = w.decision(now: nowMs)
+        var goData: String? = nil
+        if let g = w.firstGo, !w.goFromRemote, w.markOnce(key: "sync-go") {
+            if ui.mode == .live {
+                dayStore.saveSent(w.sentOnce(), day: AppBridge.shared.istDate(t: nowMs))
+            }
+            goData = SyncBridge.shared.goDataJson(side: g.side, wall: g.wall, entry: g.entry, stop: g.stop, target: g.target, barAt: g.barAt)
+        }
+        let feedLive = last.map { nowMs - $0.t <= 90_000 } ?? false
+        return SyncSnapshot(
+            feedLive: feedLive,
+            lastTickAt: last?.t,
+            ticks: ticks.count,
+            decisionState: d.state.name,
+            decisionTitle: d.title,
+            goDataToPost: goData
+        )
+    }
+
+    @discardableResult
+    func applyRemoteEvent(_ eventJson: String, nowMs: Int64 = Clock.nowMs()) -> String {
+        let applied = SyncBridge.shared.applyEvent(watcher: watcher, eventJson: eventJson, now: nowMs)
+        let day = AppBridge.shared.istDate(t: nowMs)
+        if ui.mode == .live {
+            switch applied {
+            case "TICKET":
+                dayStore.saveTicket(watcher.ticket, day: day)
+            case "SKIP":
+                dayStore.saveGoSkip(barAt: watcher.goSkippedBarAt.value, reason: nil, day: day)
+            case "GO":
+                dayStore.saveSent(watcher.sentOnce(), day: day)
+            default:
+                break
+            }
+        }
+        if applied != "NONE" {
+            publish(mode: ui.mode, now: nowMs)
+        }
+        return applied
+    }
+
+    func updatePeer(_ presence: PeerPresence?) {
+        peer = presence
+        if ui.mode == .live {
+            publish(mode: .live, now: Clock.nowMs())
+        }
+    }
+
+    private func evaluateTradeWatch(now: Int64, isReplay: Bool) {
+        let w = watcher
+        guard let t = w.ticket, !t.closed else { return }
+        let watched = WatchedTrade(side: t.side, entry: t.entry, stop: t.stop, target: t.target, at: t.loggedAt.kotlin)
+        let bars = w.bars as! [Bar]
+        let lastBar = bars.last(where: { $0.t + 60_000 <= now })
+        let pair: KotlinPair<KotlinLong, KotlinDouble>? = lastBar.map { KotlinPair(first: $0.t.kotlin, second: $0.c.kotlin) }
+        let ticks = w.ticks as! [Tick]
+        let spot = ticks.last?.spot
+        let guardState = ManualEngine.shared.stopGuard(w: watched, lastClosedBar: pair, spot: spot.kotlin, now: now)
+        let emitted = tradeWatchAlerts.evaluate(watched: watched, guard: guardState, spot: spot.kotlin)
+        guard !emitted.isEmpty else { return }
+        let day = AppBridge.shared.istDate(t: now)
+        for ev in emitted {
+            if ev.state == .stopHit && !isReplay {
+                stopHitDay = day
+                dayStore.saveStopHitDay(day)
+            }
+            // The engine already rings STOP HIT, TARGET, TRAIL and TIME EXIT; only TIME_CHECK is new info.
+            if ev.state == .timeCheck {
+                onTradeWatchAlert?(ev, isReplay)
+            }
+        }
+        if !isReplay {
+            let sent = tradeWatchAlerts.snapshotSent()
+            dayStore.saveTradeAlerts(
+                day: day,
+                key: tradeWatchAlerts.currentTradeKey(),
+                sent: sent,
+                lastExit: tradeWatchAlerts.lastExitState,
+                guardFired: tradeWatchAlerts.stopGuardFired
+            )
+        }
     }
 
     // MARK: - Replay (practice on a recorded day; nothing is journaled or synced)
@@ -169,6 +399,7 @@ final class WatchModel: ObservableObject {
         replayTask?.cancel()
         speed = s
         alerts.removeAll()
+        tradeWatchAlerts.restore(key: nil, sent: [], lastExit: nil, guardFired: false)
         watcher = makeWatcher()
         // jump: run a dry watcher over the day to find the GO, then fast-forward to 90 s before it
         let goAt: Int64? = jumpToGo ? {
@@ -185,9 +416,14 @@ final class WatchModel: ObservableObject {
                 let fast = goAt.map { clock < $0 - 90_000 } ?? false
                 clock += fast ? 30_000 : 1_000
                 while i < ticks.count, ticks[i].t + 3_000 <= clock {
-                    self.watcher.onTick(tick: ticks[i], now: ticks[i].t + 3_000); i += 1
+                    self.watcher.onTick(tick: ticks[i], now: ticks[i].t + 3_000)
+                    self.evaluateTradeWatch(now: ticks[i].t + 3_000, isReplay: true)
+                    i += 1
                 }
-                if (clock / 1000) % 30 == 0 { self.watcher.onClock(now: clock) }
+                if (clock / 1000) % 30 == 0 {
+                    self.watcher.onClock(now: clock)
+                    self.evaluateTradeWatch(now: clock, isReplay: true)
+                }
                 if !fast || i % 20 == 0 {
                     self.publish(mode: .replay(day: day, speed: fast ? 999 : self.speed, progress: Double(clock - start) / Double(end - start), finished: false), now: clock)
                 }
