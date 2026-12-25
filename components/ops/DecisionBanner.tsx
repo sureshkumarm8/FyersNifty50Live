@@ -15,7 +15,18 @@ import type { DayDecision, Tone } from '../../services/dayDecision';
 
 const KEY_STORE = 'ops.pushKey';
 const STALE_REMOTE_MS = 120_000;
-const isLocalHost = () => typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname);
+/**
+ * The Mac's own server is reachable (vite proxies /api to it): localhost, loopback, a home-network
+ * address or an mDNS name. There the banner reads the co-pilot directly and needs no key.
+ */
+export const isLocalHost = (host = typeof location !== 'undefined' ? location.hostname : '') =>
+  ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host)
+  || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+  || host.endsWith('.local');
+/** Phones and tablets get the "connect this phone" form; a computer on the Vercel site only a small link. */
+const isMobileDevice = () => typeof navigator !== 'undefined'
+  && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches));
+const DISMISS_STORE = 'ops.connectDismissed';
 
 const TONE: Record<Tone, { box: string; badge: string; dot: string }> = {
   go: { box: 'border-emerald-400/60 bg-emerald-500/15', badge: 'bg-emerald-500 text-white', dot: 'bg-emerald-400' },
@@ -68,6 +79,8 @@ export default function DecisionBanner() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [expandDesktop, setExpandDesktop] = useState(false);
+  const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem(DISMISS_STORE) === '1'; } catch { return false; } });
   const [, setTick] = useState(0);
 
   const load = useCallback(async () => {
@@ -153,6 +166,18 @@ export default function DecisionBanner() {
       setNote(j.sent ? `Test sent to ${j.sent} of ${j.of} phone(s).` : `Not sent: ${j.reason ?? j.status?.lastError ?? 'no phones subscribed yet'}`);
     } catch (e: any) { setNote(e.message); }
     finally { setBusy(false); }
+  }
+
+  // ---------- computer on the Vercel site without a key: one dismissible line, not the phone form
+  if (!local && !key && !isMobileDevice() && !expandDesktop) {
+    if (dismissed) return null;
+    return (
+      <div className="mx-4 mt-3 flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-1.5 text-[11px] text-slate-400">
+        <span className="flex-1">Today's Decision lives on the Mac (<span className="font-mono">localhost:5173</span>). Viewing the Vercel site?</span>
+        <button type="button" onClick={() => setExpandDesktop(true)} className="font-bold text-sky-300 hover:text-sky-200">Connect with key</button>
+        <button type="button" aria-label="Dismiss" onClick={() => { try { localStorage.setItem(DISMISS_STORE, '1'); } catch { /* private mode */ } setDismissed(true); }} className="text-slate-500 hover:text-slate-300">✕</button>
+      </div>
+    );
   }
 
   // ---------- phone without a key: one small connect bar
