@@ -112,4 +112,28 @@ class SyncWireContractTest {
         assertEquals(1, ev["v"]!!.jsonPrimitive.content.toInt())
         assertEquals("phone", ev["device"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun iphoneBridgeShapesMatchContract() {
+        val barAt = ist("09:56:00")
+        val now = ist("09:57:05")
+        val bridge = com.nifty50ops.watch.bridge.SyncBridge
+        val goData = bridge.goDataJson(Side.SHORT, 25400.0, 25390.6, 25405.0, 25360.6, barAt)
+        val goEv = Json.parseToJsonElement(bridge.eventJson("GO", goData, now, "iphone", "ios-contract")).jsonObject
+        assertEquals("iphone", goEv["device"]!!.jsonPrimitive.content)
+        assertEquals(1, goEv["v"]!!.jsonPrimitive.content.toInt())
+        assertEquals("2026-12-24", goEv["day"]!!.jsonPrimitive.content)
+        assertTrue(goEv["id"]!!.jsonPrimitive.content.startsWith("$now-iphone-"))
+
+        val feed = bridge.feedJson(true, now - 4_000, 50)
+        val presence = Json.parseToJsonElement(bridge.presenceJson("iphone", "ios-contract", now, feed, null, "ios")).jsonObject
+        assertEquals("iphone", presence["device"]!!.jsonPrimitive.content)
+        assertEquals("ios", presence["app"]!!.jsonPrimitive.content)
+        assertTrue(presence["decision"] is JsonNull)
+
+        // api/_opsRemote.js accepts only device === "phone" for action=ticks
+        val ticks = Json.parseToJsonElement(bridge.ticksJson("2026-12-24", 1, "H4sI")).jsonObject
+        assertEquals("phone", ticks["device"]!!.jsonPrimitive.content)
+        assertEquals("gzip-base64", ticks["encoding"]!!.jsonPrimitive.content)
+    }
 }

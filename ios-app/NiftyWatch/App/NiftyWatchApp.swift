@@ -3,6 +3,13 @@ import SwiftUI
 @main
 struct NiftyWatchApp: App {
     @StateObject private var model = WatchModel.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        AlertRouter.shared.configure(model: WatchModel.shared)
+        LiveWatch.shared.configure(model: WatchModel.shared)
+        LiveWatch.shared.registerBackgroundTask()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -10,7 +17,25 @@ struct NiftyWatchApp: App {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
                 .tint(Ink.go)
-                .task { DevLaunch.apply(model) }
+                .task {
+                    DevLaunch.apply(model)
+                    if !model.ui.isReplay {
+                        LiveWatch.shared.onAppActive()
+                    }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    switch phase {
+                    case .active:
+                        Task { await AlertRouter.shared.refreshAuthorization() }
+                        if !model.ui.isReplay {
+                            LiveWatch.shared.onAppActive()
+                        }
+                    case .background:
+                        LiveWatch.shared.onAppBackground()
+                    default:
+                        break
+                    }
+                }
         }
     }
 }
