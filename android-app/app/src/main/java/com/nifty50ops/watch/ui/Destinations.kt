@@ -39,6 +39,10 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
     data object AppSettings : Dest("appsettings", "App settings", Icons.Filled.Tune, Group.SYSTEM)
     data object Ready : Dest("ready", "Watch setup", Icons.Filled.NotificationsActive, Group.TRADE)
     data object Login : Dest("login", "Paytm login", Icons.Filled.Login, Group.SYSTEM)
+    /** Native Manual (2026-12-25): the web Manual tab from the phone's own feed. */
+    data object ManualNative : Dest("manual-native", "Manual", Icons.Filled.EditNote, Group.TRADE)
+    /** Journal form, opened from Manual (not in the drawer). */
+    data object Journal : Dest("journal", "Journal", Icons.Filled.EditNote, Group.TRADE)
     data object FromTheMac : Dest("from-mac", "From the Mac", Icons.Filled.Timeline, Group.RESEARCH)
 
     // web
@@ -46,7 +50,7 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
         Dest(id, label, icon, group, gated, needsMac)
 
     companion object {
-        val Manual = Web("manual", "Manual", Icons.Filled.EditNote, Group.TRADE, "manual", needsMac = true)
+        val Manual = Web("manual", "Manual (web)", Icons.Filled.EditNote, Group.SYSTEM, "manual", needsMac = true)
         val Cockpit = Web("summary", "Cockpit", Icons.Filled.Dashboard, Group.MARKET, "summary", gated = true)
         val Stocks = Web("stocks", "Stocks", Icons.Filled.List, Group.MARKET, "stocks", gated = true)
         val Options = Web("options", "Options", Icons.Filled.CandlestickChart, Group.MARKET, "options", gated = true)
@@ -62,11 +66,11 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
         // lazy: Dest's companion is initialised while the Decision/Today objects are still being
         // created, so an eager list held null for them (crash on start, 2026-12-25)
         val all: List<Dest> by lazy { listOf(
-            Decision, Today, Ready, Manual, FromTheMac,
+            Decision, Today, Ready, ManualNative, FromTheMac,
             Cockpit, Stocks, Options, History,
             PreMarket, Ai, Vision, Paper, Replay,
-            AutoTrade, Ops, WebSettings, AppSettings
+            AutoTrade, Ops, Manual, WebSettings, AppSettings
         ) }
-        fun byId(id: String) = all.firstOrNull { it.id == id } ?: if (id == Login.id) Login else Decision
+        fun byId(id: String) = all.firstOrNull { it.id == id } ?: listOf(Login, Journal).firstOrNull { it.id == id } ?: Decision
     }
 }

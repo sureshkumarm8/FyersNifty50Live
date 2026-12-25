@@ -103,7 +103,7 @@ fun AppShell(startDest: String? = null) {
 
     val focusActive = settings.focusMode && Focus.locks(ui.decision) && System.currentTimeMillis() > unlockedUntil
     BackHandler(enabled = drawer.isOpen || dest != Dest.Decision) {
-        if (drawer.isOpen) scope.launch { drawer.close() } else destId = Dest.Decision.id
+        if (drawer.isOpen) scope.launch { drawer.close() } else destId = if (dest == Dest.Journal) Dest.ManualNative.id else Dest.Decision.id
     }
 
     ModalNavigationDrawer(
@@ -121,6 +121,19 @@ fun AppShell(startDest: String? = null) {
                     dest == Dest.Today -> TodayScreen(ui)
                     dest == Dest.Replay -> ReplayScreen(ui)
                     dest == Dest.FromTheMac -> FromTheMacScreen(ctx)
+                    dest == Dest.ManualNative -> {
+                        val manual by WatchRepository.manual.collectAsState()
+                        com.nifty50ops.watch.ui.manual.ManualScreen(manual,
+                            onTicket = { input, check, gate, reason, context -> WatchRepository.logManualTicket(ctx, input, check, gate, reason, context) },
+                            onOpenJournal = { destId = Dest.Journal.id })
+                    }
+                    dest == Dest.Journal -> {
+                        val manual by WatchRepository.manual.collectAsState()
+                        val day = manual.day.ifEmpty { com.nifty50ops.watch.engine.istDate(ui.now) }
+                        com.nifty50ops.watch.ui.manual.JournalScreen(day, manual.dayTicks, manual.watched?.stop, onSave = { list ->
+                            list.forEach { j -> WatchRepository.saveJournalTrade(ctx, day, j.trip, j.ex, j.charges, j.stop, j.feelings, j.setupType, j.setup, j.confirmed, j.exitDriver, j.exitNote, j.rules, j.lesson, j.row) }
+                        })
+                    }
                     dest == Dest.AppSettings -> SettingsScreen(settings) { f -> Prefs.update(ctx, f) }
                     dest == Dest.Ready -> ReadyScreen(onLogin = { destId = Dest.Login.id })
                     dest == Dest.Login -> LoginScreen(onDone = { destId = Dest.Ready.id })
