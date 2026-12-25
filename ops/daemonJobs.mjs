@@ -10,9 +10,6 @@
  * daemon has no capability the chat tab does not.
  */
 
-import fs from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { appendJournal, readJournal } from './journal.mjs';
 import { countBrokerOpen, emptyWatchdogMemory, evaluateWatchdog } from './watchdog.mjs';
@@ -23,12 +20,10 @@ import { hhmm, istDateStr, istTimeStr } from './time.mjs';
 
 export const SCHEDULE = Object.freeze({
   preflight: hhmm(8, 35),
-  brief: hhmm(8, 55),
   charts: hhmm(8, 50),
   verify: hhmm(9, 5),
   watchStart: hhmm(9, 15),
   watchEnd: hhmm(15, 30),
-  review: hhmm(15, 40),
   debrief: hhmm(15, 35),
   exit: hhmm(15, 45)
 });
@@ -204,188 +199,7 @@ export async function jobDebrief(rt) {
   return { path: r.path ?? null, trades: card.metrics.totalTrades };
 }
 
-/** Brief report at 08:55 (3 short lines: day context, prev close/gap, key walls). */
-export async function jobBrief(rt) {
-  if (!rt.useModel) return { error: 'Model not available' };
-  rt.guard.startTurn();
-  const today = istDateStr(rt.ctx.now());
-  const premarket = (await rt.ctx.client.get('/api/premarket-state')).json;
-  const state = (await rt.ctx.client.get('/api/ops/state')).json ?? {};
-  const snap = state.snapshot;
-  const ticks = snap?.market ? [{ spot: snap.market.spot }] : [];
-  const walls = snap?.walls;
-  const { briefReport, buildBriefFacts, numbersAllowed } = await import('./agentReports.mjs');
-  const facts = buildBriefFacts(premarket?.analysis?.summary, ticks, walls);
-  const report = briefReport(facts);
-  const text = report.lines.join('\n');
-  const worded = numbersAllowed(text, facts) ? 'fallback' : 'model';
-  const body = JSON.stringify({ day: today, at: rt.ctx.now(), lines: report.lines, facts, worded }, null, 2);
-  await (rt.sync || {}).postReport?.('brief', 'application/json', body, today);
-  await notify(rt, 'brief', 'Brief report', text);
-  return { lines: report.lines.length, worded };
-}
-
-/** Review + Paper at 15:40 (journal vs plan, paper twin results). */
-export async function jobReview(rt) {
-  if (!rt.useModel) return { error: 'Model not available' };
-  rt.guard.startTurn();
-  const today = istDateStr(rt.ctx.now());
-  const { reviewReport, paperReport, buildReviewFacts, numbersAllowed } = await import('./agentReports.mjs');
-  
-  // Read manual.jsonl, copilot journal to build review
-  let manualRows = [];
-  let firstGo = null;
-  let shadow = null;
-  try {
-    manualRows = readJournal('manual', { date: today, limit: 0 });
-    const copilotRows = readJournal('copilot', { date: today, limit: 0 });
-    const goRow = copilotRows.find(r => r.event === 'FIRST_GO');
-    firstGo = goRow?.go ?? null;
-    const shadowExit = copilotRows.find(r => r.event === 'SHADOW_EXIT');
-    shadow = shadowExit?.shadow ?? null;
-  } catch { /* ignore */ }
-  
-  const review = reviewReport(today, manualRows, firstGo, shadow);
-  const reviewText = review.text;
-  const reviewWorded = numbersAllowed(reviewText + ' ' + review.rulesKept.join(' '), review.facts) ? 'fallback' : 'model';
-  const reviewBody = JSON.stringify({ day: today, at: rt.ctx.now(), text: reviewText, rulesKept: review.rulesKept, rulesBroken: review.rulesBroken, paper: review.paper, you: review.you, facts: review.facts, worded: reviewWorded }, null, 2);
-  await (rt.sync || {}).postReport?.('review', 'application/json', reviewBody, today);
-  
-  // Paper report: last ≤60 sessions
-  const sessions = [];
-  const journalRoot = require('path').join(require('os').homedir(), 'TradingJournal');
-  if (require('fs').existsSync(journalRoot)) {
-    for (const d of require('fs').readdirSync(journalRoot).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort().reverse().slice(0, 60)) {
-      const copilotPath = require('path').join(journalRoot, d, 'copilot.jsonl');
-      let sessionGo = null;
-      let sessionShadow = null;
-      let sessionYou = 'NONE';
-      try {
-        const copilotLines = require('fs').readFileSync(copilotPath, 'utf8').split('\n').filter(Boolean);
-        for (const line of copilotLines) {
-          const r = JSON.parse(line);
-          if (r.event === 'FIRST_GO') sessionGo = r.go;
-          if (r.event === 'SHADOW_EXIT') sessionShadow = r.shadow;
-        }
-        const manualPath = require('path').join(journalRoot, d, 'manual.jsonl');
-        if (require('fs').existsSync(manualPath)) {
-          const manualLines = require('fs').readFileSync(manualPath, 'utf8').split('\n').filter(Boolean);
-          for (const line of manualLines) {
-            const r = JSON.parse(line);
-            if (r.event === 'TICKET' && sessionGo) {
-              sessionYou = 'ENTERED';
-              break;
-            }
-            if (r.event === 'SKIP' && sessionGo) {
-              sessionYou = 'SKIPPED';
-              break;
-            }
-          }
-        }
-      } catch { /* ignore */ }
-      sessions.push({ day: d, firstGo: sessionGo, shadow: sessionShadow, you: sessionYou });
-    }
-  }
-  const paper = paperReport(sessions);
-  const paperBody = JSON.stringify({ day: today, at: rt.ctx.now(), sessions: paper.sessions }, null, 2);
-  await (rt.sync || {}).postReport?.('paper', 'application/json', paperBody, today);
-  
-  await notify(rt, 'review', 'Review & Paper', reviewText);
-  return { reviewRulesKept: review.rulesKept.length, reviewRulesBroken: review.rulesBroken.length, paperSessions: paper.sessions.length };
-}
-
-/** Health report (weekly): hygiene, replay stats, drift alarm. */
-export async function jobHealth(rt) {
-  rt.guard.startTurn();
-  const today = istDateStr(rt.ctx.now());
-  const { healthReport, buildHealthFacts } = await import('./agentReports.mjs');
-  
-  let hygiene = [];
-  let replay = { days: 0, firstGo: { n: 0, wins: 0, pts: 0 } };
-  let drift = { last10: { n: 0, wins: 0, pts: 0 }, alarm: false };
-  
-  try {
-    // Load replay stats using the wall evidence replay analysis
-    const { analyzeReplay, firstGoStats } = await import('../scripts/wallEvidenceReplay');
-    const path = await import('node:path');
-    const fs = await import('node:fs');
-    const os = await import('node:os');
-    
-    const HOME = os.default.homedir();
-    const ist = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    const byDay = new Map();
-    const add = (r) => {
-      if (!(r.spot > 0) || !Number.isFinite(r.t)) return;
-      const d = ist(r.t);
-      if (!byDay.has(d)) byDay.set(d, new Map());
-      const m = byDay.get(d);
-      const prev = m.get(r.t);
-      m.set(r.t, { ...prev, ...r, oiLadder: r.oiLadder || (prev?.oiLadder || null) });
-    };
-    
-    const J = path.default.join(HOME, 'TradingJournal');
-    if (fs.default.existsSync(J)) {
-      for (const d of fs.default.readdirSync(J)) {
-        const f = path.default.join(J, d, 'ticks.jsonl');
-        if (fs.default.existsSync(f)) {
-          for (const l of fs.default.readFileSync(f, 'utf8').split('\n')) {
-            try {
-              const r = JSON.parse(l);
-              add({ t: r.t, spot: r.spot, oiLadder: r.oiLadder, adv: r.adv, dec: r.dec });
-            } catch {}
-          }
-        }
-      }
-    }
-    
-    const days = {};
-    for (const [d, m] of [...byDay].sort()) {
-      const ticks = [...m.values()]
-        .sort((a, b) => a.t - b.t)
-        .filter((r) => {
-          const hm = new Date(r.t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata' });
-          return hm >= '09:15' && hm <= '15:30';
-        });
-      if (ticks.length >= 100) days[d] = ticks;
-    }
-    
-    if (Object.keys(days).length > 0) {
-      const rows = analyzeReplay(days);
-      replay.days = Object.keys(days).length;
-      replay.firstGo = firstGoStats(rows);
-      
-      // Extract last 10 and check drift
-      const aligned = (r) =>
-        r.vsOpen > 0 &&
-        (r.breadth === null || r.breadth >= -5) &&
-        (r.time < '11:30' ? r.trend >= 0 : r.trend > 0) &&
-        (r.defended === null || r.defended >= 0);
-      const dayList = [...new Set(rows.map((r) => r.day))].sort();
-      const last10 = [];
-      for (const d of dayList.slice(-10)) {
-        const f = rows
-          .filter((r) => r.day === d && aligned(r))
-          .sort((a, b) => (a.time < b.time ? -1 : 1))[0];
-        if (f) last10.push({ day: d, result: f.result, pts: f.pts });
-      }
-      
-      const wins = last10.filter((x) => x.result === 'TARGET').length;
-      const pts = last10.reduce((s, x) => s + x.pts, 0);
-      drift = { last10: { n: last10.length, wins, pts }, alarm: wins < 5 || pts < 0 };
-    }
-  } catch (err) {
-    // If replay fails, keep defaults
-  }
-  
-  const health = healthReport(hygiene, replay, drift);
-  const body = JSON.stringify(health, null, 2);
-  await (rt.sync || {}).postReport?.('health', 'application/json', body, today);
-  
-  await notify(rt, 'health', 'Health report', health.suggestions.join('; ') || 'All systems OK');
-  return { hygiene: hygiene.length, alarm: drift.alarm };
-}
-
-export const JOB_LABEL = { preflight: 'Pre-flight', charts: 'Charts', verify: 'Verify', brief: 'Brief', review: 'Review', debrief: 'Debrief', health: 'Health' };
+export const JOB_LABEL = { preflight: 'Pre-flight', charts: 'Charts', verify: 'Verify', debrief: 'Debrief' };
 
 /** Wraps a job with run audit rows (started/done/failed) and timing. */
 export async function runJob(rt, job, fn) {

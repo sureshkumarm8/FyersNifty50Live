@@ -1,274 +1,172 @@
 /**
- * Agent reports v1.2 — builders (brief, go, review, paper, health) with numbersAllowed guard.
- *
- *   npx tsx ml/agentReports.test.ts
+ * v1.2 agent reports (ops/agentReports.mjs) and the co-pilot that posts them (ops/copilot.mjs).
+ * Fixture day: the real 2026-11-27 open (ml/fixtures/ticks-2026-11-27-open.jsonl), whose first GO is
+ * 09:21 LONG off 25850 (stopped -30). The replay check uses ~/TradingJournal when present.
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
-  numbersAllowed,
-  normalizeNum,
-  buildBriefFacts,
-  briefReport,
-  buildGoFacts,
-  goReport,
-  buildReviewFacts,
-  reviewReport,
-  paperReport,
-  buildHealthFacts,
-  healthReport
+  numbersIn, numbersAllowed, wordOrFallback, buildBrief, briefLines, briefFacts, buildGo, classifyYou, scorePlan,
+  paperOfDay, buildPaper, buildReview, missingDays, feedGaps, ladderAnomalies, buildHealth, lastTradingDayOfWeek
 } from '../ops/agentReports.mjs';
-import { createCopilot } from '../ops/copilot.mjs';
+import { createCopilot, loadReplayForHealth } from '../ops/copilot.mjs';
+import { isTradingDay } from '../ops/time.mjs';
 
 let failures = 0;
 const check = (name: string, cond: boolean, detail = '') => {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? ` (${detail})` : ''}`);
   if (!cond) failures++;
 };
+const at = (day: string, hms: string) => Date.parse(`${day}T${hms}+05:30`);
 
-// --- numbersAllowed guard ---
+// ---- number guard -------------------------------------------------------------------------------
+check('numbersIn reads 25,400 / -30 / −12.5 and leaves times/dates out', JSON.stringify(numbersIn('25,400 then -30 and −12.5 at 09:29 on 2026-12-24')) === JSON.stringify([25400, -30, -12.5]));
+check('numbersAllowed: a time must be a fact time', numbersAllowed('GO at 09:56', { bar: '09:56' }) && numbersAllowed('window to 10:00', { validUntil: '10:00:00' }) && !numbersAllowed('GO at 09:58', { bar: '09:56' }));
+check('numbersAllowed: "45" is not allowed because 14:45 is a fact time', !numbersAllowed('made 45 pts', { until: '14:45' }));
+check('numbersAllowed: facts-only text passes', numbersAllowed('SHORT off 25,400, stop 25,430 at 09:56', { wall: 25400, stop: 25430, bar: '09:56' }));
+check('numbersAllowed: "4" is not allowed because 25400 is a fact', !numbersAllowed('4 reasons to enter at 25400', { wall: 25400 }));
+check('numbersAllowed: an invented price fails', !numbersAllowed('target 25480', { target: 25460 }));
+check('numbersAllowed: a loss may be written without its sign', numbersAllowed('the twin lost 30 pts', { pts: -30 }));
+check('numbersAllowed: text with no numbers passes', numbersAllowed('Skipped. Discipline kept.', { pts: 12 }));
 
-check('numbersAllowed: empty text passes', numbersAllowed('', {}));
-check('numbersAllowed: null text fails', !numbersAllowed(null, {}));
-check('numbersAllowed: single number in text, in facts', numbersAllowed('Entry 25855', { entry: 25855 }));
-check('numbersAllowed: comma number normalized', numbersAllowed('Entry 25,855', { entry: 25855 }));
-check('numbersAllowed: decimal .0 normalized', numbersAllowed('Entry 25855.0', { entry: 25855 }));
-check('numbersAllowed: invented number rejected', !numbersAllowed('Entry 25800', { entry: 25855 }));
-check('numbersAllowed: multiple numbers all in facts', numbersAllowed('Entry 25855, Stop 25825, Target 25915', { entry: 25855, stop: 25825, target: 25915 }));
-check('numbersAllowed: one invented number rejected', !numbersAllowed('Entry 25855, Stop 25825, Target 99999', { entry: 25855, stop: 25825 }));
-check('numbersAllowed: small integers 0-10 pass as counts', numbersAllowed('3 trades, 2 stops, 1 skip', { trades: 3, stops: 2, skips: 1 }));
+// ---- wording ------------------------------------------------------------------------------------
+const facts = { entry: 25390.6, stop: 25420 };
+check('word: no model → fallback', (await wordOrFallback(null, 'x', facts, 'fb')).worded === 'fallback');
+check('word: model text with only fact numbers → model', (await wordOrFallback(async () => 'Enter near 25390.6, stop 25420.', 'x', facts, 'fb')).worded === 'model');
+const invented = await wordOrFallback(async () => 'Enter near 25390.6, stop 25450.', 'x', facts, 'fb');
+check('word: an invented number → fallback text', invented.worded === 'fallback' && invented.text === 'fb');
+check('word: a model error → fallback', (await wordOrFallback(async () => { throw new Error('quota'); }, 'x', facts, 'fb')).worded === 'fallback');
+check('word: the model echoing the fallback counts as fallback', (await wordOrFallback(async (_i: string, _f: any, fb: string) => fb, 'x', facts, 'fb')).worded === 'fallback');
 
-// --- brief report ---
+// ---- brief --------------------------------------------------------------------------------------
+const plan = { expectedSupport: 25300, expectedResistance: 25500, headline: 'GO — setup is clean', primaryBias: 'NEUTRAL', spot: 25490.45 };
+const b = await buildBrief({ day: '2026-12-24', at: 1, plan, prevClose: 25459.6 });
+check('brief: 3 lines, fallback, v1.2 shape', b.lines.length === 3 && b.worded === 'fallback' && b.day === '2026-12-24' && typeof b.facts === 'object', JSON.stringify(b.lines));
+check('brief: zone, gap vs yesterday\'s close', b.lines[1] === "Zone 25300–25500 (200 pts); spot 25490.45 vs yesterday's close 25459.6 (+30.9).", b.lines[1]);
+check('brief: every number in the lines is a fact', b.lines.every((l: string) => numbersAllowed(l, b.facts)));
+const b2 = await buildBrief({ day: '2026-12-24', at: 1, plan, prevClose: 25459.6, word: async () => 'one line only with 25300' });
+check('brief: a model reply that is not 3 lines → fallback', b2.worded === 'fallback');
+check('brief: no plan yet still briefs', briefLines(briefFacts({ day: 'd', plan: null, prevClose: null }))[0].startsWith('No pre-market plan'));
 
-const briefFacts = buildBriefFacts(
-  { date: '2026-12-25', prevClose: 25400 },
-  [{ spot: 25450 }, { spot: 25460 }],
-  { floor: 25380, ceiling: 25500 }
-);
-check('briefFacts has date, prevClose, openSpot, gap, gapPct', briefFacts.date === '2026-12-25' && briefFacts.prevClose === 25400 && briefFacts.openSpot === 25450 && briefFacts.gap === 50 && briefFacts.gapPct === 0.2);
-check('briefFacts has keyFloor and keyCeiling', briefFacts.keyFloor === 25380 && briefFacts.keyCeiling === 25500);
+// ---- go -----------------------------------------------------------------------------------------
+const go = { side: 'SHORT', wall: 25400, entry: 25390.6, stop: 25420, target: 25360.6, barAt: at('2026-12-24', '09:56:00'), confirmedAt: at('2026-12-24', '09:57:00'), validUntil: at('2026-12-24', '10:00:00'), chaseLimit: 25370.6, timeExitAt: at('2026-12-24', '10:57:00') };
+const g = buildGo({ day: '2026-12-24', at: 2, go, plan: { room: 90, roomOk: true, wallDefended: true, targetCapped: false } });
+check('go: v1.2 shape', g.barAt === go.barAt && g.side === 'SHORT' && g.killers.length === 4 && g.worded === 'fallback');
+check('go: why names the wall, bar, levels and room', /25400 ceiling: the 09:56 bar/.test(g.why) && /stop 25420 \(29\.4 pts\)/.test(g.why) && /90 pts of room/.test(g.why), g.why);
+check('go: killers = stop, chase limit, window end, time exit', /25420/.test(g.killers[0]) && /≥ 25370\.6/.test(g.killers[1]) && /10:00:00/.test(g.killers[2]) && /10:57/.test(g.killers[3]), JSON.stringify(g.killers));
+check('go: every number in why/killers is a fact', numbersAllowed(g.why + ' ' + g.killers.join(' '), g.facts));
 
-const brief = briefReport(briefFacts);
-check('briefReport returns 3 lines', brief.lines.length === 3);
-check('briefReport line 1 has date', brief.lines[0].includes('2026-12-25'));
-check('briefReport line 2 has gap', brief.lines[1].includes('↑ 50'));
-check('briefReport line 3 has walls', brief.lines[2].includes('floor 25380') && brief.lines[2].includes('ceiling 25500'));
-check('briefReport text passes numbersAllowed', numbersAllowed(brief.lines.join(' '), brief.facts));
-
-// --- go report ---
-
-const go = {
-  side: 'LONG',
-  wall: 25850,
-  entry: 25855,
-  stop: 25825,
-  target: 25915,
-  barAt: 1796703001247,
-  validUntil: 1796703181247,
-  chaseLimit: 20,
-  timeExitAt: 1796706601247
-};
-const goFacts = buildGoFacts(go, { wallDefended: true, roomOk: true, breadth: 5 });
-check('goFacts includes side, wall, entry, stop, target', goFacts.side === 'LONG' && goFacts.wall === 25850 && goFacts.entry === 25855 && goFacts.stop === 25825 && goFacts.target === 25915);
-check('goFacts.confirmations from snapshot', goFacts.confirmations.length === 3 && goFacts.confirmations.includes('wall defended'));
-
-const goRep = goReport(go, { wallDefended: true, roomOk: true });
-check('goReport includes why and killers', goRep.why.length > 0 && goRep.killers.length > 0);
-check('goReport killers include stop level', goRep.killers.some(k => k.includes('25825')));
-check('goReport text passes numbersAllowed', numbersAllowed(goRep.why + ' ' + goRep.killers.join(' '), goRep.facts));
-
-// --- review report ---
-
-const manualRows = [
-  { event: 'TICKET', timestamp: 1796703001247, side: 'LONG', entry: 25855, stop: 25825, target: 25915 },
-  { event: 'TRADE', timestamp: 1796703601247, entryTime: '09:30:00', exitTime: '09:35:00', view: 'LONG', gross: 1500 },
-  { event: 'SKIP', barAt: 1796703001247, side: 'LONG', reason: 'early confirmation' }
+// ---- you / review / paper ------------------------------------------------------------------------
+const ticket = (hms: string, side = 'SHORT') => ({ event: 'TICKET', side, entry: 25390, stop: 25420, target: 25360, loggedAt: at('2026-12-24', hms), timestamp: at('2026-12-24', hms) });
+const skip = (hms: string) => ({ event: 'SKIP', side: 'SHORT', barAt: go.barAt, reason: null, timestamp: at('2026-12-24', hms) });
+check('you: ENTERED by a ticket after the bar', classifyYou(go, [ticket('09:58:10')]).choice === 'ENTERED');
+check('you: SKIPPED by a SKIP row for the bar', classifyYou(go, [skip('09:58:00')]).choice === 'SKIPPED');
+check('you: a ticket before the GO is not the GO', classifyYou(go, [ticket('09:40:00')]).choice === 'NONE');
+check('you: skip first, then a ticket → SKIPPED (one choice per GO)', classifyYou(go, [skip('09:58:00'), ticket('09:59:00')]).choice === 'SKIPPED');
+check('you: no GO → NONE', classifyYou(null, [ticket('09:58:00')]).choice === 'NONE');
+const late = scorePlan(go, [ticket('10:04:00')]);
+check('rules: entering after the window breaks "act within 3 min"', late.rules.find((r: any) => r.rule === 'Act within 3 min or skip')?.ok === false);
+const two = scorePlan(go, [ticket('09:58:00'), ticket('11:10:00', 'LONG')]);
+check('rules: a second ticket breaks "one trade" and "first GO only"', two.rules.find((r: any) => r.rule === 'One trade a day')?.ok === false && two.rules.find((r: any) => r.rule === 'First GO only')?.ok === false);
+const stopRun = scorePlan(go, [ticket('09:58:00'), { event: 'TRADE', view: 'SHORT', stop: 25420, excursion: { spotOut: 25441 } }]);
+check('rules: an exit 21 pts beyond the stop breaks "stop kept"', stopRun.rules.find((r: any) => r.rule === 'Stop kept')?.ok === false);
+const skipRules = scorePlan(go, [skip('09:58:00')]);
+check('rules: a skip keeps "act within 3 min or skip"', skipRules.rules.find((r: any) => r.rule === 'Act within 3 min or skip')?.ok === true);
+const copilotRows = [
+  { event: 'SHADOW_ENTRY', shadow: { side: 'SHORT', entry: 25390.6, stop: 25420, target: 25360.6, entryT: go.barAt } },
+  { event: 'SHADOW_EXIT', shadow: { side: 'SHORT', entryT: go.barAt, result: 'TARGET', points: 30 } }
 ];
-const reviewFacts = buildReviewFacts('2026-12-25', manualRows, go, { result: 'TARGET', points: 25 });
-check('reviewFacts counts tickets, trades, skips', reviewFacts.tickets === 1 && reviewFacts.trades === 1 && reviewFacts.skips === 1);
-check('reviewFacts has shadow result', reviewFacts.shadowResult === 'TARGET' && reviewFacts.shadowPts === 25);
+check('paper of a day: GO from SHADOW_ENTRY, result from SHADOW_EXIT', JSON.stringify(paperOfDay(copilotRows)) === JSON.stringify({ go: { side: 'SHORT', barAt: go.barAt, entry: 25390.6, stop: 25420, target: 25360.6 }, result: 'TARGET', pts: 30 }));
+const paper = buildPaper({ day: '2026-12-24', at: 3, sessions: [
+  { day: '2026-12-23', copilotRows: [], manualRows: [] },
+  { day: '2026-12-24', copilotRows, manualRows: [skip('09:58:00')] }
+] });
+check('paper: newest first, v1.2 rows', paper.sessions[0].day === '2026-12-24' && paper.sessions[0].you === 'SKIPPED' && paper.sessions[0].pts === 30 && paper.sessions[1].go === null && paper.sessions[1].result === null);
+const rv = await buildReview({ day: '2026-12-24', at: 4, go, manualRows: [skip('09:58:00')], copilotRows });
+check('review: skip kept, twin +30, shape', rv.rulesKept.includes('Act within 3 min or skip') && rv.paper?.pts === 30 && rv.you.choice === 'SKIPPED' && /You skipped it\./.test(rv.text), rv.text);
+check('review: every number in the text is a fact', numbersAllowed(rv.text, rv.facts));
+const rvModel = await buildReview({ day: '2026-12-24', at: 4, go, manualRows: [skip('09:58:00')], copilotRows, word: async () => 'You skipped; the twin made 45 pts.' });
+check('review: a model text with an invented 45 → fallback', rvModel.worded === 'fallback');
 
-const review = reviewReport('2026-12-25', manualRows, go, { result: 'TARGET', points: 25 });
-check('reviewReport returns rulesKept and rulesBroken', Array.isArray(review.rulesKept) && Array.isArray(review.rulesBroken));
-check('reviewReport.you has acted and trades', review.you?.acted === true && review.you?.trades === 1);
-check('reviewReport text passes numbersAllowed', numbersAllowed(review.text + ' ' + review.rulesKept.join(' '), review.facts));
+// ---- health -------------------------------------------------------------------------------------
+const hol = new Set(['2026-12-25']);
+const md = missingDays(['2026-12-21', '2026-12-24', '2026-12-28'], hol);
+check('health: missing weekdays found, holiday and weekend skipped', JSON.stringify(md.map((x: any) => x.day)) === JSON.stringify(['2026-12-22', '2026-12-23']), JSON.stringify(md));
+const ladder = (lo: number, hi: number) => Array.from({ length: (hi - lo) / 50 + 1 }, (_, i) => `${lo + i * 50}:10.0/12.0`).join(';');
+const dayT = (hms: string, spot: number, l: string | null) => ({ t: at('2026-12-21', hms), spot, oiLadder: l });
+const gapTicks = [dayT('09:15:30', 25600, ladder(25300, 25900)), dayT('09:21:00', 25590, ladder(25300, 25900)), dayT('09:38:00', 25580, ladder(25300, 25900)), dayT('15:29:40', 25555, ladder(25300, 25900))];
+const gaps = feedGaps('2026-12-21', gapTicks);
+check('health: feed gap 09:21–09:38 found', gaps.some((x: any) => /09:21–09:38/.test(x.issue)), JSON.stringify(gaps));
+const capped = [dayT('09:30:00', 25900, ladder(24500, 25000)), dayT('09:30:30', 25900, ladder(24500, 25000))];
+check('health: a ladder capped at 25000 with spot 25900 is flagged', ladderAnomalies('2026-12-21', capped).some((x: any) => /does not cover spot 25900/.test(x.issue)));
+const frozenL = ladder(25300, 25900);
+const frozen = [0, 5, 10, 16].map(min => ({ t: at('2026-12-21', '10:00:00') + min * 60_000, spot: 25600, oiLadder: frozenL }));
+check('health: a ladder unchanged > 15 min is flagged', ladderAnomalies('2026-12-21', frozen).some((x: any) => /unchanged 10:00–10:16/.test(x.issue)));
+const fresh = [0, 5, 10, 16].map(min => ({ t: at('2026-12-21', '10:00:00') + min * 60_000, spot: 25600, oiLadder: ladder(25300, 25900).replace('10.0', `${10 + min}.0`) }));
+check('health: a moving ladder is not flagged', ladderAnomalies('2026-12-21', fresh).length === 0, JSON.stringify(ladderAnomalies('2026-12-21', fresh)));
+const fg = (wins: number, n = 10) => Array.from({ length: n }, (_, i) => ({ day: `d${i}`, result: i < wins ? 'TARGET' : 'STOP', pts: i < wins ? 30 : -30 }));
+check('health: drift alarm on 4/10', buildHealth({ day: 'd', at: 1, dayTicks: {}, firstGos: fg(4) }).drift.alarm === true);
+check('health: no alarm on 7/10', buildHealth({ day: 'd', at: 1, dayTicks: {}, firstGos: fg(7) }).drift.alarm === false);
+check('health: no alarm with fewer than 10 sessions', buildHealth({ day: 'd', at: 1, dayTicks: {}, firstGos: fg(1, 6) }).drift.alarm === false);
+const h = buildHealth({ day: 'd', at: 1, dayTicks: { '2026-12-21': gapTicks }, firstGos: fg(4) });
+check('health: v1.2 shape with suggestions', Array.isArray(h.hygiene) && h.replay.firstGo.n === 10 && h.drift.last10.wins === 4 && h.suggestions.length >= 2, JSON.stringify(h.suggestions));
+check('week: Thu 2026-12-24 is the last trading day (Fri is a holiday)', lastTradingDayOfWeek('2026-12-24', isTradingDay) === true);
+check('week: Wed 2026-12-23 is not', lastTradingDayOfWeek('2026-12-23', isTradingDay) === false);
+check('week: a normal Friday is', lastTradingDayOfWeek('2026-12-18', isTradingDay) === true);
 
-// --- paper report ---
-
-const sessions = [
-  {
-    day: '2026-12-25',
-    firstGo: { side: 'LONG', barAt: 1796703001247, entry: 25855, stop: 25825, target: 25915 },
-    shadow: { result: 'TARGET', points: 25 },
-    you: 'ENTERED'
-  },
-  {
-    day: '2026-12-24',
-    firstGo: { side: 'SHORT', barAt: 1796616601247, entry: 25900, stop: 25920, target: 25800 },
-    shadow: { result: 'STOP', points: -20 },
-    you: 'SKIPPED'
-  }
-];
-const paper = paperReport(sessions);
-check('paperReport returns sessions in order', paper.sessions.length === 2 && paper.sessions[0].day === '2026-12-25');
-check('paperReport includes go, result, pts, you', paper.sessions[0].go && paper.sessions[0].result === 'TARGET' && paper.sessions[0].pts === 25 && paper.sessions[0].you === 'ENTERED');
-check('paperReport you is ENTERED or SKIPPED or NONE', ['ENTERED', 'SKIPPED', 'NONE'].includes(paper.sessions[0].you) && ['ENTERED', 'SKIPPED', 'NONE'].includes(paper.sessions[1].you));
-
-// --- health report ---
-
-const hygiene = [
-  { day: '2026-12-20', issue: 'missing (weekday, NSE trading day)' },
-  { day: '2026-12-21', issue: 'feed gap 6 min at 10:30' }
-];
-const replay = { days: 20, firstGo: { n: 20, wins: 15, pts: 261 } };
-const drift = { last10: { n: 10, wins: 7, pts: 42 }, alarm: false };
-
-const health = healthReport(hygiene, replay, drift);
-check('healthReport includes hygiene array', Array.isArray(health.hygiene) && health.hygiene.length === 2);
-check('healthReport includes replay stats', health.replay?.firstGo?.n === 20 && health.replay?.firstGo?.wins === 15);
-check('healthReport includes drift', health.drift?.last10?.wins === 7 && health.drift?.alarm === false);
-
-// --- alarm conditions ---
-
-const driftAlarm = { last10: { n: 10, wins: 4, pts: -50 }, alarm: true };
-const healthAlarm = healthReport([], replay, driftAlarm);
-check('healthReport alarm fires on 4 wins in 10', healthAlarm.drift.alarm === true);
-check('healthReport alarm suggestion included', healthAlarm.suggestions.some(s => s.includes('system off')));
-
-const driftNoAlarm = { last10: { n: 10, wins: 7, pts: 100 }, alarm: false };
-const healthNoAlarm = healthReport([], replay, driftNoAlarm);
-check('healthReport alarm does not fire on 7 wins in 10', healthNoAlarm.drift.alarm === false);
-
-// --- replay reuse test: first-GO stats for real recorded days ---
-
-(async () => {
-  try {
-    const fs = await import('node:fs');
-    const path = await import('node:path');
-    const os = await import('node:os');
-    const HOME = os.default.homedir();
-    const J = path.default.join(HOME, 'TradingJournal');
-    
-    if (!fs.default.existsSync(J)) {
-      console.log('SKIP  replay reuse: ~/TradingJournal absent, skip real data test');
-    } else {
-      try {
-        const { analyzeReplay, firstGoStats } = await import('../scripts/wallEvidenceReplay');
-        
-        const ist = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-        const byDay = new Map();
-        const add = (r) => {
-          if (!(r.spot > 0) || !Number.isFinite(r.t)) return;
-          const d = ist(r.t);
-          if (!byDay.has(d)) byDay.set(d, new Map());
-          const m = byDay.get(d);
-          const prev = m.get(r.t);
-          m.set(r.t, { ...prev, ...r, oiLadder: r.oiLadder || (prev?.oiLadder || null) });
-        };
-        
-        for (const d of fs.default.readdirSync(J)) {
-          const f = path.default.join(J, d, 'ticks.jsonl');
-          if (fs.default.existsSync(f)) {
-            for (const l of fs.default.readFileSync(f, 'utf8').split('\n')) {
-              try {
-                const r = JSON.parse(l);
-                add({ t: r.t, spot: r.spot, oiLadder: r.oiLadder, adv: r.adv, dec: r.dec });
-              } catch {}
-            }
-          }
-        }
-        
-        const days = {};
-        for (const [d, m] of [...byDay].sort()) {
-          const ticks = [...m.values()]
-            .sort((a, b) => a.t - b.t)
-            .filter((r) => {
-              const hm = new Date(r.t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata' });
-              return hm >= '09:15' && hm <= '15:30';
-            });
-          if (ticks.length >= 100) days[d] = ticks;
-        }
-        
-        if (Object.keys(days).length > 0) {
-          const rows = analyzeReplay(days);
-          const stats = firstGoStats(rows);
-          const hasAllData = Object.keys(days).length >= 20;
-          if (hasAllData) {
-            check('replay reuse: first-GO stats for recorded days equal 20/15/261', stats.n === 20 && stats.wins === 15 && stats.pts === 261, `got ${stats.n}/${stats.wins}/${Math.round(stats.pts)}`);
-          } else {
-            console.log(`SKIP  replay reuse: only loaded ${Object.keys(days).length} days (need 20 with ~/Downloads CSV exports)`);
-            check('replay reuse: first-GO stats structure is correct', Number.isFinite(stats.n) && Number.isFinite(stats.wins) && Number.isFinite(stats.pts), `got ${stats.n}/${stats.wins}/${Math.round(stats.pts)}`);
-          }
-        }
-      } catch (e) {
-        console.log('SKIP  replay reuse: error loading replay analysis (TypeScript import failed)');
-      }
-    }
-  } catch (e) {
-    console.log('SKIP  replay reuse: error checking TradingJournal');
-  }
-  
-  continueSyncTests();
-})().catch(() => continueSyncTests());
-
-function continueSyncTests() {
-  // --- edge cases ---
-
-  check('briefReport with no premarket', briefReport({}).lines.length === 0);
-  check('goReport with null go', goReport(null).why === '');
-  check('reviewReport with no manual rows', reviewReport('2026-12-25', [], null, null).text === 'No GO today');
-  check('paperReport with empty sessions', paperReport([]).sessions.length === 0);
-  check('paperReport with >60 sessions truncates', paperReport(Array(70).fill({ day: '2026-01-01' })).sessions.length === 60);
-
-  // --- GO_SKIP applyRemote (from SYNC_PROTOCOL v1.2) ---
-
-  const rows: Record<string, any[]> = { manual: [], copilot: [], ticks: [] };
-  let clock = Date.now();
-  const cp = createCopilot({
-    now: () => clock,
-    journal: ((stream: string, payload: any) => { (rows[stream] ||= []).push({ timestamp: clock, ...payload }); return {}; }) as any,
-    read: ((stream: string) => rows[stream] ?? []) as any,
-    writeFile: (() => '') as any
-  });
-
-  // Apply a GO event first
-  const goEvent = {
-    id: 'ev-1',
-    v: 1,
-    day: new Date(clock).toISOString().slice(0, 10),
-    at: clock,
-    device: 'phone',
-    deviceId: 'phone-1',
-    type: 'GO',
-    data: { side: 'LONG', wall: 25850, entry: 25855, stop: 25825, target: 25915, barAt: clock }
-  };
-
-  // Apply a SKIP event for the same GO
-  const skipEvent = {
-    id: 'ev-2',
-    v: 1,
-    day: new Date(clock).toISOString().slice(0, 10),
-    at: clock + 10_000,
-    device: 'phone',
-    deviceId: 'phone-1',
-    type: 'SKIP',
-    data: { side: 'LONG', barAt: clock, reason: 'too early' }
-  };
-
-  // Apply both events
-  (cp as any).applyRemote([goEvent]);
-  check('GO event applied, creates FIRST_GO in journal', rows.copilot.some(r => r.event === 'FIRST_GO' && r.source === 'remote'));
-
-  rows.manual = []; // Reset for the next test
-  (cp as any).applyRemote([skipEvent]);
-  check('SKIP event applied to manual.jsonl', rows.manual.some(r => r.event === 'SKIP' && r.barAt === clock && r.side === 'LONG'));
-  check('SKIP has reason from event', rows.manual.find(r => r.event === 'SKIP')?.reason === 'too early');
-
-  // Apply the same SKIP again (idempotency test)
-  const prevCount = rows.manual.filter(r => r.event === 'SKIP').length;
-  (cp as any).applyRemote([skipEvent]);
-  const newCount = rows.manual.filter(r => r.event === 'SKIP').length;
-  check('SKIP applyRemote is idempotent (once per barAt)', newCount === prevCount);
-
-  console.log(`\n${failures ? `FAILED ${failures}` : 'All tests passed'}`);
-  process.exit(failures > 0 ? 1 : 0);
+// ---- real data: the replay's first-GO numbers (same as the CLI) -------------------------------
+if (fs.existsSync(path.join(os.homedir(), 'TradingJournal'))) {
+  const r = await loadReplayForHealth();
+  const span = r.firstGos.filter((x: any) => x.day >= '2026-11-18' && x.day <= '2026-12-24');
+  const wins = span.filter((x: any) => x.result === 'TARGET').length;
+  const pts = Math.round(span.reduce((s: number, x: any) => s + x.pts, 0));
+  check('replay: first GO of the day 2026-11-18..12-24 = 15/20, +261 (the known result)', span.length === 20 && wins === 15 && pts === 261, `${wins}/${span.length}, ${pts}`);
+} else {
+  console.log('SKIP  replay on real days (no ~/TradingJournal)');
 }
 
+// ---- the co-pilot posts the reports ---------------------------------------------------------------
+const ticks = fs.readFileSync(new URL('./fixtures/ticks-2026-11-27-open.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+const rows: Record<string, any[]> = { manual: [], copilot: [], ticks: [], premarket: [] };
+let clock = ticks[0].t;
+const reports: { name: string; contentType: string; body: any }[] = [];
+let incoming: any[] = [];
+const fakeSync = {
+  postEvent: async () => 1, postPresence: async () => true, getPresence: async () => null, getTicks: async () => null,
+  pollEvents: async () => { const x = incoming; incoming = []; return x; },
+  postReport: async (name: string, contentType: string, body: string) => { reports.push({ name, contentType, body: JSON.parse(body) }); return true; },
+  status: () => ({ configured: true })
+};
+const cp = createCopilot({
+  now: () => clock,
+  journal: ((stream: string, payload: any) => { (rows[stream] ||= []).push({ timestamp: clock, ...payload }); return {}; }) as any,
+  read: ((stream: string) => rows[stream] ?? []) as any,
+  writeFile: (() => '/journal/x') as any,
+  sync: fakeSync as any,
+  readDay: (stream: string, date: string) => (date === '2026-11-27' ? rows[stream] ?? [] : []),
+  replay: async () => null,
+  prevClose: () => 25800
+});
+for (const t of ticks) { clock = t.t + 3_000; cp.onState({ market: { spot: t.spot, quoteAt: t.t, oiLadder: t.oiLadder, quoteAgeSec: 5 } }); }
+await new Promise(r => setTimeout(r, 20));
+const goReports = reports.filter(r => r.name === 'go');
+check('co-pilot: one go report, application/json, v1.2 body for the 09:21 LONG', goReports.length === 1 && goReports[0].contentType === 'application/json' && goReports[0].body.side === 'LONG' && goReports[0].body.facts.bar === '09:21' && goReports[0].body.killers.length === 4, JSON.stringify(goReports[0]?.body?.why));
+const goBar = cp.status().decision?.go?.barAt;
+incoming = [{ id: 'skip-1', type: 'GO_SKIP', day: '2026-11-27', device: 'iphone', data: { side: 'LONG', barAt: goBar, reason: 'meeting' } }];
+clock = at('2026-11-27', '10:30:00');
+await cp.tickClock({ state: null, premarketRows: [] });
+incoming = [{ id: 'skip-1', type: 'GO_SKIP', day: '2026-11-27', device: 'iphone', data: { side: 'LONG', barAt: goBar, reason: 'meeting' } }];
+await cp.tickClock({ state: null, premarketRows: [] });
+const skips = rows.manual.filter(r => r.event === 'SKIP');
+check('co-pilot: GO_SKIP written to manual.jsonl once, source iphone', skips.length === 1 && skips[0].source === 'iphone' && skips[0].barAt === goBar, JSON.stringify(skips));
+clock = at('2026-11-27', '15:41:00');
+await cp.tickClock({ state: null, premarketRows: [] });
+await cp.tickClock({ state: null, premarketRows: [] });
+const review = reports.filter(r => r.name === 'review'), paperR = reports.filter(r => r.name === 'paper');
+check('co-pilot: review + paper posted once at 15:40', review.length === 1 && paperR.length === 1, `${review.length}/${paperR.length}`);
+check('co-pilot: review counts the skip as discipline kept', review[0]?.body.you.choice === 'SKIPPED' && review[0]?.body.rulesKept.includes('Act within 3 min or skip'), JSON.stringify(review[0]?.body.rulesKept));
+check('co-pilot: paper shows the twin stopped -30 and you skipped', paperR[0]?.body.sessions[0]?.result === 'STOP' && paperR[0]?.body.sessions[0]?.pts === -30 && paperR[0]?.body.sessions[0]?.you === 'SKIPPED', JSON.stringify(paperR[0]?.body.sessions[0]));
+
+if (failures) { console.log(`\n${failures} agent-report check(s) FAILED`); process.exit(1); }
+console.log('\nall agent-report checks passed');

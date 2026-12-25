@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { loadOpsEnv, opsConfig } from '../ops/config.mjs';
 import { createRuntime } from '../ops/runtime.mjs';
 import {
-  SCHEDULE, completedJobs, createWatchdog, jobCharts, jobDebrief, jobPreflight, jobVerify, jobBrief, jobReview, jobHealth, runJob
+  SCHEDULE, completedJobs, createWatchdog, jobCharts, jobDebrief, jobPreflight, jobVerify, runJob
 } from '../ops/daemonJobs.mjs';
 import { istDateStr, istMinutes, istTimeStr, isTradingDay, PROJECT_ROOT } from '../ops/time.mjs';
 
@@ -62,9 +62,6 @@ const JOBS = {
   preflight: () => jobPreflight(daemonRt, { startServer }),
   charts: () => jobCharts(daemonRt),
   verify: () => jobVerify(daemonRt),
-  brief: () => jobBrief(daemonRt),
-  review: () => jobReview(daemonRt),
-  health: () => jobHealth(daemonRt),
   debrief: () => jobDebrief(daemonRt)
 };
 
@@ -126,30 +123,13 @@ async function tick() {
       await runJob(daemonRt, 'verify', JOBS.verify);
       done.add('verify');
     }
-    if (due('brief', SCHEDULE.brief, SCHEDULE.watchStart)) {
-      await runJob(daemonRt, 'brief', JOBS.brief);
-      done.add('brief');
-    }
     if (m >= SCHEDULE.watchStart && m < SCHEDULE.watchEnd && Date.now() - lastWatch >= 30_000) {
       lastWatch = Date.now();
       await watchdog().catch(err => log(`watchdog error: ${err.message}`));
     }
-    if (due('review', SCHEDULE.review)) {
-      await runJob(daemonRt, 'review', JOBS.review);
-      done.add('review');
-    }
     if (due('debrief', SCHEDULE.debrief)) {
       await runJob(daemonRt, 'debrief', JOBS.debrief);
       done.add('debrief');
-    }
-    // Health: once per week (Saturday or first daemon run of the week)
-    if (due('health', SCHEDULE.debrief)) {
-      const today = new Date().getDay();
-      const isSaturday = today === 6;
-      if (isSaturday) {
-        await runJob(daemonRt, 'health', JOBS.health);
-        done.add('health');
-      }
     }
     if (m >= SCHEDULE.exit) {
       log('15:45 — routine complete, exiting.');
