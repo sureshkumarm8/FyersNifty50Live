@@ -39,7 +39,7 @@ class Watcher(
     var firstGo: FirstGo? = null; private set
     var shadow: Shadow? = null; private set
     var ticket: TradeTicket? = null; private set
-    @Volatile var goFromRemote = false; private set
+    @kotlin.concurrent.Volatile var goFromRemote = false; private set
     private var setup = SetupState()
     private var lastQuoteAt = 0L
     private val raised = HashMap<String, Long>()

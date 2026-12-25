@@ -1,5 +1,6 @@
 package com.nifty50ops.watch.engine.manual
 
+import com.nifty50ops.watch.engine.Math
 import com.nifty50ops.watch.engine.Side
 import com.nifty50ops.watch.engine.fmtIn
 import com.nifty50ops.watch.engine.num

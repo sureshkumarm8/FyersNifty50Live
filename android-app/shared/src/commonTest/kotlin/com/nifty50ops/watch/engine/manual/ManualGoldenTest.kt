@@ -14,9 +14,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import org.junit.Assert.assertEquals
-import org.junit.Test
-import java.util.zip.GZIPInputStream
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 /**
  * The native Manual engine must reproduce the web Manual tab's TypeScript exactly:
@@ -24,8 +23,8 @@ import java.util.zip.GZIPInputStream
  * (golden-manual/units.json), all produced by scripts/exportManualGolden.ts from the real TS.
  */
 class ManualGoldenTest {
-    private fun res(p: String) = javaClass.getResourceAsStream(p) ?: error("missing $p — run scripts/exportManualGolden.ts")
-    private fun gz(p: String) = GZIPInputStream(res(p)).bufferedReader().readText()
+    private fun res(p: String) = com.nifty50ops.watch.engine.readGolden(p.removePrefix("/"))
+    private fun gz(p: String) = res(p.removeSuffix(".gz"))
     private val JsonElement?.d get() = if (this == null || this is JsonNull) null else jsonPrimitive.doubleOrNull
     private val JsonElement?.l get() = if (this == null || this is JsonNull) null else jsonPrimitive.longOrNull
     private val JsonElement?.s get() = if (this == null || this is JsonNull) null else jsonPrimitive.content
@@ -56,12 +55,12 @@ class ManualGoldenTest {
             println("$day: ${g["snaps"]!!.jsonArray.size} snapshots, ${if (bad == 0) "all identical ✓" else "$bad differ ✗"}")
         }
         println("Manual pipeline: $total snapshots compared")
-        assertEquals("first mismatch per day:\n" + problems.joinToString("\n"), 0, problems.size)
+        assertEquals(0, problems.size, "first mismatch per day:\n" + problems.joinToString("\n"))
     }
 
     @Test
     fun unitCasesMatchTheTypeScript() {
-        val u = Json.parseToJsonElement(res("/golden-manual/units.json").bufferedReader().readText()).jsonObject
+        val u = Json.parseToJsonElement(res("/golden-manual/units.json")).jsonObject
         val problems = ArrayList<String>()
         fun check(kind: String, i: Int, exp: JsonElement?, act: Any?) { ManualJson.diff(exp, ManualJson.j(act))?.let { if (problems.count { p -> p.startsWith(kind) } < 3) problems += "$kind #$i: $it" } }
         fun arr(k: String) = u[k]!!.jsonArray
@@ -133,6 +132,6 @@ class ManualGoldenTest {
         }
         val counts = u.entries.joinToString(", ") { "${it.key} ${it.value.jsonArray.size}" }
         println("unit cases: $counts")
-        assertEquals("unit mismatches:\n" + problems.joinToString("\n"), 0, problems.size)
+        assertEquals(0, problems.size, "unit mismatches:\n" + problems.joinToString("\n"))
     }
 }

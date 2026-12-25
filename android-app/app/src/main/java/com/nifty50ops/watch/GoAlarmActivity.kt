@@ -68,9 +68,10 @@ class GoAlarmActivity : ComponentActivity() {
                             DecisionHero(d, now)
                             if (d.go != null || d.ticket != null) LevelsGrid(d, now)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (d.state == DayState.GO && d.go != null) {
+                                val go = d.go
+                                if (d.state == DayState.GO && go != null) {
                                     Button(onClick = {
-                                        WatchRepository.logTrade(d.go.side, d.go.entry, d.go.stop, d.go.target)
+                                        WatchRepository.logTrade(go.side, go.entry, go.stop, go.target)
                                         Notifier.stopAlarm(this@GoAlarmActivity); finish()
                                     }, colors = ButtonDefaults.buttonColors(containerColor = Ink.go), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(58.dp)) {
                                         Text("I entered", fontWeight = FontWeight.Bold, fontSize = 17.sp)

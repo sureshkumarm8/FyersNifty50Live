@@ -1,5 +1,6 @@
 package com.nifty50ops.watch.engine.manual
 
+import com.nifty50ops.watch.engine.Math
 import com.nifty50ops.watch.engine.Bar
 import com.nifty50ops.watch.engine.LadderSnap
 import com.nifty50ops.watch.engine.SetupEvent
@@ -21,7 +22,7 @@ import com.nifty50ops.watch.engine.wallContext
  */
 object ManualEngine {
     private const val IST = 330 * 60_000L
-    private fun istWeekday(t: Long) = java.time.Instant.ofEpochMilli(t + IST).atZone(java.time.ZoneOffset.UTC).dayOfWeek.value % 7 // 0 = Sunday
+    private fun istWeekday(t: Long) = com.nifty50ops.watch.engine.isoWeekday(t + IST) % 7 // 0 = Sunday
 
     /**
      * The Manual tab pipeline at `now` from the day's ticks (scripts/exportManualGolden.ts snapshotAt:

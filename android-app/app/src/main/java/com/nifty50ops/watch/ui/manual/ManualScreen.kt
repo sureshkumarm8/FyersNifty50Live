@@ -193,7 +193,7 @@ fun WallMapCard(s: ManualSnapshot) {
         else {
             val near = oi.rows.filter { Math.abs(it.strike - s.spot) <= 300 }.sortedByDescending { it.strike }
             val max = near.maxOf { maxOf(it.putOI, it.callOI) }.coerceAtLeast(1.0)
-            Text(if (oi.thenT != null) "Change since ${istClock(oi.thenT)} (lakh)" else "No earlier ladder for this window", style = MaterialTheme.typography.bodySmall, color = Ink.faint)
+            Text(oi.thenT?.let { "Change since ${istClock(it)} (lakh)" } ?: "No earlier ladder for this window", style = MaterialTheme.typography.bodySmall, color = Ink.faint)
             near.forEach { r -> OiLine(r, max, r.strike == s.walls.floor, r.strike == s.walls.ceiling, Math.abs(r.strike - s.spot) < 25) }
         }
     }

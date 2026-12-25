@@ -1,10 +1,9 @@
 package com.nifty50ops.watch.engine.manual
 
+import com.nifty50ops.watch.engine.Math
 import com.nifty50ops.watch.engine.Side
 import com.nifty50ops.watch.engine.Tick
 import com.nifty50ops.watch.engine.num
-import java.math.BigDecimal
-import java.math.RoundingMode
 
 /** Port of services/manualJournal.ts — Kite "Executed orders" → round trips → journal row + rules. */
 internal object JournalPort {
@@ -12,7 +11,7 @@ internal object JournalPort {
     private val OPT = Regex("""(\d{4,6})\s+(CE|PE)\b""", RegexOption.IGNORE_CASE)
 
     /** JS Number.prototype.toFixed: the exact binary value, ties away from zero (positives: up). */
-    fun toFixed(d: Double, n: Int): String = BigDecimal(d).setScale(n, RoundingMode.HALF_UP).toPlainString()
+    fun toFixed(d: Double, n: Int): String = com.nifty50ops.watch.engine.toFixedExact(d, n)
 
     fun parseExecutedOrders(text: String): List<Fill> {
         val fills = ArrayList<Fill>()
@@ -65,7 +64,7 @@ internal object JournalPort {
     }
 
     fun measureExcursion(trip: RoundTrip, day: String, ticks: List<Tick>): Excursion {
-        fun at(hms: String) = java.time.OffsetDateTime.parse("${day}T${hms}+05:30").toInstant().toEpochMilli()
+        fun at(hms: String) = com.nifty50ops.watch.engine.istEpochMs(day, hms)
         val t0 = at(trip.entryTime)
         val t1 = at(trip.exitTime)
         fun near(t: Long): Double? {

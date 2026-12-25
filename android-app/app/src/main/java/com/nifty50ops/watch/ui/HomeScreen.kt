@@ -119,10 +119,11 @@ fun DecisionHero(d: DayDecision, now: Long) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stateWord(d), style = MaterialTheme.typography.displaySmall.copy(fontSize = 44.sp), color = tone)
-                    val sub = if (d.state == DayState.GO && d.go != null) "Act by ${istClock(d.go.validUntil, true)}" else d.title
+                    val go = d.go
+                    val sub = if (d.state == DayState.GO && go != null) "Act by ${istClock(go.validUntil, true)}" else d.title
                     Text(sub, style = MaterialTheme.typography.titleMedium, color = Ink.text)
                 }
-                if (d.state == DayState.GO && d.go != null) CountdownRing(d.go.validUntil - now, Plan.GO_VALID_MS, tone)
+                d.go?.takeIf { d.state == DayState.GO }?.let { CountdownRing(it.validUntil - now, Plan.GO_VALID_MS, tone) }
             }
             Spacer(Modifier.height(4.dp))
             heroLines(d).forEach { line ->
