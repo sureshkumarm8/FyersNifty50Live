@@ -14,7 +14,7 @@
  *   POST ?action=event        append a validated sync Event to ops:events:<day> (EX 3d)
  *   GET  ?action=events       read events for ?day=YYYY-MM-DD&since=<n>
  *   POST ?action=presence     store device presence at ops:presence:<device> (EX 300s)
- *   GET  ?action=presence     read { mac, phone, serverNow }
+ *   GET  ?action=presence     read { mac, phone, iphone, serverNow }
  *   POST ?action=report       store a Mac report at ops:report:<name> (EX 7d, ≤ 200 KB)
  *   GET  ?action=report       read a report by ?name=premarket|eod|journal
  *   POST ?action=ticks        store phone gzip-base64 ticks at ops:ticks:phone:<day> (EX 7d, ≤ 900 KB)
@@ -36,8 +36,8 @@ const MAX_EVENT_BYTES = 4 * 1024;
 const MAX_REPORT_BYTES = 200 * 1024;
 const MAX_TICKS_BYTES = 900 * 1024;
 
-const DEVICES = new Set(['mac', 'phone']);
-const EVENT_TYPES = new Set(['GO', 'TRADE_OPEN', 'TRADE_CLOSE', 'JOURNAL_TRADE']);
+const DEVICES = new Set(['mac', 'phone', 'iphone']);
+const EVENT_TYPES = new Set(['GO', 'TRADE_OPEN', 'TRADE_CLOSE', 'JOURNAL_TRADE', 'GO_SKIP']);
 const HMS = /^\d{2}:\d{2}:\d{2}$/;
 const isStrMax = (v, max) => typeof v === 'string' && v.length <= max;
 const strOrNull = (v, max) => v === null || v === undefined || isStrMax(v, max);
@@ -68,7 +68,8 @@ function journalTradeData(d) {
   } };
 }
 const SIDES = new Set(['LONG', 'SHORT']);
-const REPORT_NAMES = new Set(['premarket', 'eod', 'journal']);
+// v1.2: the AI agent's reports (brief, go, review, health) and the paper-twin scoreboard (paper)
+const REPORT_NAMES = new Set(['premarket', 'eod', 'journal', 'brief', 'go', 'review', 'health', 'paper']);
 const REPORT_CONTENT_TYPES = new Set(['text/markdown', 'application/json']);
 
 const sameKey = (a, b) => {
@@ -113,6 +114,11 @@ function validateEvent(body, rawBody) {
       return { error: 'TRADE_OPEN entry/stop/target must be finite number or null, loggedAt finite number' };
     }
     data = { side: d.side, entry: d.entry, stop: d.stop, target: d.target, loggedAt: d.loggedAt };
+  } else if (ev.type === 'GO_SKIP') {
+    // v1.2: the trader chose Skip on today's GO (a skip inside the 3-minute window is discipline kept)
+    if (!SIDES.has(d.side) || !isFinNum(d.barAt)) return { error: 'GO_SKIP.side must be LONG or SHORT and barAt a finite number' };
+    if (!strOrNull(d.reason, 200)) return { error: 'GO_SKIP.reason must be a string ≤ 200 chars or null' };
+    data = { side: d.side, barAt: d.barAt, reason: d.reason ?? null };
   } else if (ev.type === 'JOURNAL_TRADE') {
     const j = journalTradeData(d);
     if (j.error) return { error: j.error };
@@ -186,7 +192,7 @@ export async function handleOpsRemote(req, res, redis) {
   }
   if (action === 'presence' && req.method === 'POST') {
     if (!isObj(body)) return res.status(400).json({ success: false, error: 'body object required' });
-    if (!DEVICES.has(body.device)) return res.status(400).json({ success: false, error: 'device must be mac or phone' });
+    if (!DEVICES.has(body.device)) return res.status(400).json({ success: false, error: 'device must be mac, phone or iphone' });
     if (!isShortStr(body.deviceId, 80)) return res.status(400).json({ success: false, error: 'deviceId must be a non-empty string ≤ 80 chars' });
     if (!isFinNum(body.at)) return res.status(400).json({ success: false, error: 'at must be a finite number' });
     if (!isObj(body.feed) || typeof body.feed.live !== 'boolean' || !isNumOrNull(body.feed.lastTickAt) || !isFinNum(body.feed.ticks) || body.feed.ticks < 0) {
@@ -208,20 +214,22 @@ export async function handleOpsRemote(req, res, redis) {
     return res.status(200).json({ success: true });
   }
   if (action === 'presence' && req.method === 'GET') {
-    const [macRaw, phoneRaw] = await Promise.all([
+    const [macRaw, phoneRaw, iphoneRaw] = await Promise.all([
       redis.get('ops:presence:mac'),
-      redis.get('ops:presence:phone')
+      redis.get('ops:presence:phone'),
+      redis.get('ops:presence:iphone')
     ]);
     return res.status(200).json({
       success: true,
       mac: parse(macRaw) ?? null,
       phone: parse(phoneRaw) ?? null,
+      iphone: parse(iphoneRaw) ?? null,
       serverNow: Date.now()
     });
   }
   if (action === 'report' && req.method === 'POST') {
     if (!isObj(body)) return res.status(400).json({ success: false, error: 'body object required' });
-    if (!REPORT_NAMES.has(body.name)) return res.status(400).json({ success: false, error: 'name must be premarket, eod or journal' });
+    if (!REPORT_NAMES.has(body.name)) return res.status(400).json({ success: false, error: 'name must be one of ' + [...REPORT_NAMES].join(', ') });
     if (!isDay(body.day)) return res.status(400).json({ success: false, error: 'valid day (YYYY-MM-DD) required' });
     if (!isFinNum(body.at)) return res.status(400).json({ success: false, error: 'at must be a finite number' });
     if (!REPORT_CONTENT_TYPES.has(body.contentType)) return res.status(400).json({ success: false, error: 'contentType must be text/markdown or application/json' });

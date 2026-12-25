@@ -88,6 +88,22 @@ The Mac writes it once (per entry time) as `{event:'TRADE', ...data, source:'pho
 `manual.jsonl`, so its trade history (`manualRecord`) and the `journal` report include it. The phone
 ignores JOURNAL_TRADE events from other devices (the Mac's trades reach it through the report).
 
+### v1.2 — the autonomous agent (2026-12-25)
+- **Devices:** `device ∈ { 'mac', 'phone', 'iphone' }` for events and presence. `GET ?action=presence`
+  also returns `iphone`. The Android app keeps `phone`.
+- **`GO_SKIP` event:** the trader tapped **Skip** on today's GO. `data = { side, barAt, reason: string ≤ 200 | null }`
+  (`barAt` = the GO's bar time, so it pairs with the GO event). The Mac writes `{event:'SKIP', side, barAt,
+  reason, source}` once per `barAt` to `manual.jsonl`; a skip counts as discipline kept.
+- **New report names:** `brief`, `go`, `review`, `health`, `paper` (same POST/GET as section 3).
+  - `brief` (Mac, ~08:55): `application/json` `{ day, at, lines: string[3], facts: object, worded: 'model'|'fallback' }`.
+  - `go` (Mac, within ~30 s of the first GO): `application/json` `{ day, at, barAt, side, why: string, killers: string[], facts: object, worded }`.
+  - `review` (Mac, ~15:40): `application/json` `{ day, at, text: string, rulesKept: string[], rulesBroken: string[], paper: object|null, you: object|null, facts: object, worded }`.
+  - `health` (Mac, weekly, Saturday): `application/json` `{ day, at, hygiene: [{day, issue}], replay: { days, firstGo: {n, wins, pts} }, drift: { last10: {n, wins, pts}, alarm: boolean, text }, suggestions: string[] }`.
+  - `paper` (Mac, ~15:40): `application/json` `{ day, at, sessions: [{ day, go: {side, barAt, entry, stop, target} | null, result: 'TARGET'|'STOP'|'TIME'|'OPEN'|null, pts: number|null, you: 'ENTERED'|'SKIPPED'|'NONE' }] }` (newest first, ≤ 60).
+  Every number in a model-worded text must appear in that report's `facts`; otherwise the deterministic
+  fallback text is used (`worded: 'fallback'`). No report contains advice to change parameters except
+  `health.suggestions`, which are text only and are never applied automatically.
+
 ## Merge rules (identical on both devices)
 Apply events in `seq` order; ignore events whose `deviceId` is your own; ignore an `id` already applied
 (keep a per-day seen set). All rules are idempotent.
