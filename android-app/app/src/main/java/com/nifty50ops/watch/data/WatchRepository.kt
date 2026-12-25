@@ -166,6 +166,8 @@ object WatchRepository {
         val ctx = appCtx ?: return
         val w = watcher
         val t = w.ticket
+        // no session (replay stopped, market closed): clear at once, so no stale map lingers past the throttle
+        if (w.ticks.isEmpty()) { manualKey = null; if (_manual.value.snapshot != null) _manual.value = ManualUi(); return }
         val key = "${w.ticks.size}|${t?.loggedAt}|${t?.closed}|${now / 60_000}"
         val real = System.currentTimeMillis()
         if (key == manualKey || real - manualRealAt < 2_000 || !manualBusy.compareAndSet(false, true)) return

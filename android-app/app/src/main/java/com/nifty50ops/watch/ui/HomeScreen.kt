@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,9 @@ fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, modifier: Modifier = Modifier
         }
         PeerChip(ui.peer)
         MarketCard(ui)
+        // the Manual engine's wall map (same card as the Manual screen), under the Nifty card
+        val manual by com.nifty50ops.watch.data.WatchRepository.manual.collectAsState()
+        manual.snapshot?.let { com.nifty50ops.watch.ui.manual.WallMapCard(it) }
     }
 }
 

@@ -144,7 +144,7 @@ private fun DecisionCard(s: ManualSnapshot) {
 
 /** Today's 1-min closes with floor/ceiling steps and setup markers, then the per-strike OI for a window. */
 @Composable
-private fun WallMapCard(s: ManualSnapshot) {
+fun WallMapCard(s: ManualSnapshot) {
     var window by rememberSaveable { mutableStateOf(OiWindow.M5) }
     CardBox {
         Text("WALL MAP", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
