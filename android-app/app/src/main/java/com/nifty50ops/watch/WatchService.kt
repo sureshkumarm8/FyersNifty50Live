@@ -96,8 +96,9 @@ class WatchService : Service() {
             val marketDay = isTradingDay(now)
             if (!marketDay || m > 15 * 60 + 36) {
                 // before stopping, upload today's ticks once per trading day between 15:36 and 15:40
-                if (m in (15 * 60 + 36)..(15 * 60 + 40)) {
-                    Sync.uploadTicks(this, istDate(now))
+                if (marketDay && m in (15 * 60 + 36)..(15 * 60 + 40)) {
+                    // a few tries: this is the only upload of the day before the service stops
+                    for (attempt in 1..3) { if (Sync.uploadTicks(this, istDate(now))) break; delay(5_000) }
                 }
                 holdWake(false)
                 WatchRepository.liveClock("Market closed")
@@ -120,7 +121,8 @@ class WatchService : Service() {
             }
             WatchRepository.liveClock(status())
             // sync step: post presence, poll events, etc.
-            WatchRepository.syncStep(this)
+            // its own coroutine: sync (network, 8 s timeouts) must never hold up the next 30 s reading
+            scope.launch { WatchRepository.syncStep(this@WatchService) }
             delay(60) // let the engine thread publish
             Notifier.updateOngoing(this, WatchRepository.ui.value.decision, status())
             // next :00/:30 + 2 s on the exchange clock (before 09:00: check every 30 s)

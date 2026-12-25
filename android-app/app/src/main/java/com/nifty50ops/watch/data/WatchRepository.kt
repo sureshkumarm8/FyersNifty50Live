@@ -1,5 +1,11 @@
 package com.nifty50ops.watch.data
 
+import com.nifty50ops.watch.engine.istClock
+
+import kotlinx.coroutines.withContext
+
+import kotlinx.coroutines.Dispatchers
+
 import android.content.Context
 import com.nifty50ops.watch.engine.Side
 import com.nifty50ops.watch.engine.Stage
@@ -87,7 +93,6 @@ object WatchRepository {
     private var appCtx: Context? = null
     @Volatile private var peer: PeerStatus? = null
     private var lastPresenceFetchAt = 0L
-    private var lastGoPostedToday = false
     /** Alerts go here with the decision AT THAT MOMENT (WatchService / MainActivity route them to notifications). */
     var alertSink: (WatchAlert, DayDecision, Boolean) -> Unit = { _, _, _ -> }
 
@@ -127,6 +132,7 @@ object WatchRepository {
         alerts.clear()
         watcher = Watcher(onAlert = ::onAlert)
         watcher.restore(TickStore.read(ctx, day), now, loadTicket(ctx, day), loadSent(ctx, day))
+        Sync.resetCursor(ctx) // re-apply today's events: an adopted GO/trade is not in the tick file
         publish(WatchUi.Mode.Live, now)
     }
 
@@ -147,107 +153,98 @@ object WatchRepository {
     fun liveStop() = scope.launch { live = false; liveStatus = ""; publish(WatchUi.Mode.Idle, Clock.now()) }
 
     /**
-     * Device sync step: called every loop during live watching.
-     * - Post presence (feed live = tick within 90 s, ticks today, decision state/title, app "android")
-     * - Poll events and apply them (GO → adoptGo, TRADE_OPEN → adoptTicket, TRADE_CLOSE → closeTicketAt)
-     * - Post own GO event once per day when today's GO first appears from local detection
-     * - Fetch peer presence every 2 min
-     * Network calls are best-effort, never block the watcher thread beyond a short timeout.
+     * DEVICE SYNC STEP (SYNC_PROTOCOL.md), called by WatchService every loop while live.
+     *
+     * Threading (review fix): the network never runs on the watcher thread. A snapshot is taken on the
+     * watcher thread, the HTTP calls run on IO (8 s timeouts), and incoming events are applied back on
+     * the watcher thread. Overlapping runs are skipped, so a slow network can never delay a tick or a
+     * GO alarm.
      */
-    fun syncStep(ctx: Context) = scope.launch {
-        if (!live || !Sync.configured(ctx)) return@launch
+    private val syncRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    suspend fun syncStep(ctx: Context) {
+        if (!live || !Sync.configured(ctx) || !syncRunning.compareAndSet(false, true)) return
         try {
-            val now = Clock.now()
-            val w = watcher
-            val last = w.ticks.lastOrNull()
-            val lastTickAgeMs = if (last != null) now - last.t else Long.MAX_VALUE
-            val feedLive = lastTickAgeMs <= 90_000
-            val feed = buildJsonObject {
-                put("live", feedLive)
-                put("lastTickAt", last?.t)
-                put("ticks", w.ticks.size)
-            }
-            val d = w.decision(now)
-            val decision = buildJsonObject {
-                put("state", d.state.name)
-                put("title", d.title)
-            }
-            // post presence and poll events (best-effort)
-            Sync.postPresence(ctx, feed, decision, "android")
-            val events = Sync.pollEvents(ctx)
-            for (ev in events) {
-                val type = ev["type"]?.jsonPrimitive?.content ?: continue
-                val data = (ev["data"] as? JsonObject) ?: continue
-                when (type) {
-                    "GO" -> {
-                        val side = data["side"]?.jsonPrimitive?.content?.let { Side.valueOf(it) } ?: continue
-                        val wall = data["wall"]?.jsonPrimitive?.doubleOrNull ?: continue
-                        val entry = data["entry"]?.jsonPrimitive?.doubleOrNull ?: continue
-                        val stop = data["stop"]?.jsonPrimitive?.doubleOrNull ?: continue
-                        val target = data["target"]?.jsonPrimitive?.doubleOrNull ?: continue
-                        val barAt = data["barAt"]?.jsonPrimitive?.longOrNull ?: continue
-                        w.adoptGo(side, wall, entry, stop, target, barAt, now)
+            // 1. snapshot (watcher thread)
+            data class Snap(val feed: JsonObject, val decision: JsonObject, val goToPost: JsonObject?)
+            val snap = withContext(scope.coroutineContext) {
+                val now = Clock.now()
+                val w = watcher
+                val last = w.ticks.lastOrNull()
+                val d = w.decision(now)
+                val g = w.firstGo
+                // post today's GO once per day, only from local detection; the flag is persisted with
+                // the alerts (sentOnce), so a restart does not post it again
+                val goToPost = if (g != null && !w.goFromRemote && w.markOnce("sync-go")) {
+                    appCtx?.let { saveSent(it) }
+                    buildJsonObject {
+                        put("side", g.side.name); put("wall", g.wall); put("entry", g.entry)
+                        put("stop", g.stop); put("target", g.target); put("barAt", g.barAt)
                     }
-                    "TRADE_OPEN" -> {
-                        val side = data["side"]?.jsonPrimitive?.content?.let { Side.valueOf(it) } ?: continue
-                        val entry = data["entry"]?.jsonPrimitive?.doubleOrNull
-                        val stop = data["stop"]?.jsonPrimitive?.doubleOrNull
-                        val target = data["target"]?.jsonPrimitive?.doubleOrNull
-                        val loggedAt = data["loggedAt"]?.jsonPrimitive?.longOrNull ?: continue
-                        if (w.adoptTicket(side, entry, stop, target, loggedAt)) saveTicket(ctx)
-                    }
-                    "TRADE_CLOSE" -> {
-                        val loggedAt = data["loggedAt"]?.jsonPrimitive?.longOrNull ?: continue
-                        if (w.closeTicketAt(loggedAt)) saveTicket(ctx)
-                    }
-                }
+                } else null
+                Snap(
+                    feed = buildJsonObject {
+                        put("live", last != null && now - last.t <= 90_000)
+                        put("lastTickAt", last?.t)
+                        put("ticks", w.ticks.size)
+                    },
+                    decision = buildJsonObject { put("state", d.state.name); put("title", d.title) },
+                    goToPost = goToPost
+                )
             }
-            // post today's GO once per day, only from local detection
-            val g = w.firstGo
-            if (g != null && !w.goFromRemote && !lastGoPostedToday) {
-                val goData = buildJsonObject {
-                    put("side", g.side.name)
-                    put("wall", g.wall)
-                    put("entry", g.entry)
-                    put("stop", g.stop)
-                    put("target", g.target)
-                    put("barAt", g.barAt)
-                }
-                Sync.postEvent(ctx, "GO", goData)
-                lastGoPostedToday = true
+            // 2. network (IO)
+            val events = withContext(Dispatchers.IO) {
+                snap.goToPost?.let { Sync.postEvent(ctx, "GO", it) }
+                Sync.postPresence(ctx, snap.feed, snap.decision, "android")
+                Sync.pollEvents(ctx)
             }
-            // reset daily flag on day change
-            val day = istDate(now)
-            if (dayPrefs(ctx).getString("sync_day", "") != day) {
-                dayPrefs(ctx).edit().putString("sync_day", day).apply()
-                lastGoPostedToday = false
-            }
-            publish(WatchUi.Mode.Live, now)
-            // fetch peer presence every 2 min
-            if (now - lastPresenceFetchAt > 2 * 60_000) {
-                lastPresenceFetchAt = now
-                val presence = Sync.getPresence(ctx)
-                if (presence != null) {
-                    val mac = presence.mac
-                    val macLive = mac != null && presence.serverNow - (mac["at"]?.jsonPrimitive?.longOrNull ?: 0) <= 90_000 && mac["feed"]?.takeIf { it !is JsonNull }?.jsonObject?.get("live")?.jsonPrimitive?.content == "true"
-                    peer = if (mac != null && macLive) {
-                        PeerStatus(true, null, true)
-                    } else if (mac != null) {
-                        val macAt = mac["at"]?.jsonPrimitive?.longOrNull ?: now
-                        val offlineFor = (presence.serverNow - macAt) / 60_000
-                        val minutes = (offlineFor % 60).toInt()
-                        val hours = (offlineFor / 60).toInt()
-                        val offlineSinceText = if (hours > 0) "${hours}h ${minutes}m ago" else "${minutes}m ago"
-                        PeerStatus(false, offlineSinceText, true)
-                    } else {
-                        PeerStatus(false, null, Sync.configured(ctx))
-                    }
-                }
+            val presence = if (Clock.now() - lastPresenceFetchAt > 2 * 60_000) withContext(Dispatchers.IO) {
+                lastPresenceFetchAt = Clock.now()
+                Sync.getPresence(ctx)
+            } else null
+            // 3. apply (watcher thread)
+            withContext(scope.coroutineContext) {
+                val now = Clock.now()
+                val w = watcher
+                for (ev in events) applyEvent(ctx, w, ev, now)
+                if (presence != null) peer = peerFrom(presence, ctx)
                 publish(WatchUi.Mode.Live, now)
             }
         } catch (e: Exception) {
-            // best-effort: never crash the loop
+            // best-effort: sync never breaks the watcher
+        } finally {
+            syncRunning.set(false)
         }
+    }
+
+    /** Merge rules 1–3 for one event. A malformed event is skipped, never aborting the rest. */
+    private fun applyEvent(ctx: Context, w: Watcher, ev: JsonObject, now: Long) {
+        val type = ev["type"]?.jsonPrimitive?.content ?: return
+        val data = ev["data"] as? JsonObject ?: return
+        fun num(k: String) = data[k]?.takeIf { it !is JsonNull }?.jsonPrimitive?.doubleOrNull
+        fun long(k: String) = data[k]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull
+        val side = data["side"]?.jsonPrimitive?.content?.let { s -> runCatching { Side.valueOf(s) }.getOrNull() }
+        when (type) {
+            "GO" -> {
+                if (side == null) return
+                w.adoptGo(side, num("wall") ?: return, num("entry") ?: return, num("stop") ?: return, num("target") ?: return, long("barAt") ?: return, now)
+            }
+            "TRADE_OPEN" -> {
+                if (side == null) return
+                if (w.adoptTicket(side, num("entry"), num("stop"), num("target"), long("loggedAt") ?: return)) saveTicket(ctx)
+            }
+            "TRADE_CLOSE" -> if (w.closeTicketAt(long("loggedAt") ?: return)) saveTicket(ctx)
+        }
+    }
+
+    /** Mac presence → chip state. Live = seen within 90 s with its feed live (SYNC_PROTOCOL.md §2). */
+    private fun peerFrom(p: Sync.PresenceInfo, ctx: Context): PeerStatus {
+        val mac = p.mac ?: return PeerStatus(false, null, Sync.configured(ctx))
+        val at = mac["at"]?.jsonPrimitive?.longOrNull
+        val feedLive = (mac["feed"] as? JsonObject)?.get("live")?.jsonPrimitive?.content == "true"
+        return if (at != null && p.serverNow - at <= 90_000 && feedLive) PeerStatus(true, null, true)
+               else PeerStatus(false, at?.let { istClock(it) }, true)
     }
 
     // persistence of the day's trade and sent alerts (so a restart neither forgets nor repeats them)
@@ -336,7 +333,7 @@ object WatchRepository {
                     put("target", target)
                     put("loggedAt", now)
                 }
-                Sync.postEvent(ctx, "TRADE_OPEN", data)
+                io.launch { Sync.postEvent(ctx, "TRADE_OPEN", data) }
             }
         }
         publish(_ui.value.mode, now)
@@ -353,7 +350,7 @@ object WatchRepository {
                         put("loggedAt", t.loggedAt)
                         put("closedAt", Clock.now())
                     }
-                    Sync.postEvent(ctx, "TRADE_CLOSE", data)
+                    io.launch { Sync.postEvent(ctx, "TRADE_CLOSE", data) }
                 }
             }
         }

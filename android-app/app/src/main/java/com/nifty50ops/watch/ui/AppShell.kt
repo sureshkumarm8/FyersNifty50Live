@@ -154,21 +154,7 @@ private fun DrawerContent(ui: WatchUi, current: Dest, focusActive: Boolean, onPi
                 }
                 if (focusActive) Text("Focus mode on: market screens wait for the decision.", style = MaterialTheme.typography.bodySmall, color = Ink.muted, modifier = Modifier.padding(top = 4.dp))
                 // Mac presence indicator
-                val peer = ui.peer
-                if (peer != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                        val peerColor = if (peer.live) Ink.go else if (peer.offlineSinceIst != null) Ink.warn else Ink.off
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(peerColor))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (peer.live) "Mac live ✅" else if (peer.offlineSinceIst != null) "Mac offline since ${peer.offlineSinceIst}" else "Mac not configured",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = peerColor,
-                            fontSize = 10.sp
-                        )
-                    }
-                }
+                PeerChip(ui.peer, Modifier.padding(top = 8.dp))
             }
             Group.entries.forEach { g ->
                 Text(g.title, style = MaterialTheme.typography.labelSmall, color = Ink.faint, modifier = Modifier.padding(start = 28.dp, top = 14.dp, bottom = 4.dp))

@@ -75,7 +75,7 @@ class Watcher(
 
     fun resetDay(d: String) {
         day = d; ticks.clear(); bars.clear(); events.clear(); walls = null; firstGo = null; shadow = null; ticket = null
-        setup = SetupState(); lastQuoteAt = 0; raised.clear(); once.clear()
+        setup = SetupState(); lastQuoteAt = 0; raised.clear(); once.clear(); goFromRemote = false
     }
 
     /** Rebuild a day after a restart from the saved ticks (no alerts), then continue live. */
@@ -128,7 +128,9 @@ class Watcher(
                 val go = makeFirstGo(ev.plan, ev.t)
                 firstGo = go
                 if (shadow == null) shadow = Shadow(ev.plan.side, ev.plan.wall, ev.plan.entry, ev.plan.stop, ev.plan.target, ev.t, go.timeExitAt)
-                if (now <= go.validUntil) {
+                // one GO alarm a day, shared with adoptGo (review fix: the local path was unguarded, so a
+                // remote earlier GO arriving after the local alarm rang a second time)
+                if (now <= go.validUntil && once.add("go-alert")) {
                     val d = decision(now)
                     alert(AlertKind.GO, d.title, d.lines.take(3).joinToString("\n"), true, now)
                 }
@@ -231,8 +233,7 @@ class Watcher(
 
     /**
      * Rule 1: Adopt a GO from the network if we have no GO, or the incoming barAt is earlier.
-     * Returns true if adopted. Sets goFromRemote = true only if adopted and the local watcher didn't
-     * have a GO already. Re-derives the shadow by stepping it over bars with t > barAt.
+     * Returns true if adopted (then goFromRemote = true). Re-derives the shadow by stepping it over bars with t > barAt.
      * Raises the GO alert if now ≤ validUntil and no GO alert was raised today (using ONE shared "go-alert" key).
      */
     fun adoptGo(side: Side, wall: Double, entry: Double, stop: Double, target: Double, barAt: Long, now: Long): Boolean {
@@ -240,7 +241,7 @@ class Watcher(
         if (current != null && current.barAt <= barAt) return false  // keep ours if equal or earlier
         val plan = SetupPlan(side, wall, entry, stop, target, false, false, null, 0.0, 0.0, null, true)
         val adopted = makeFirstGo(plan, barAt)
-        goFromRemote = current == null  // mark that this GO came from remote (not local detection)
+        goFromRemote = true  // today's GO is now the remote one (also when it replaced a later local GO)
         firstGo = adopted
         shadow = Shadow(side, wall, entry, stop, target, barAt, adopted.timeExitAt)
         // re-derive shadow by stepping it over bars after barAt
@@ -254,6 +255,9 @@ class Watcher(
         }
         return true
     }
+
+    /** A once-a-day flag persisted with the alerts (sentOnce/restore), e.g. "sync-go". True the first time. */
+    fun markOnce(key: String): Boolean = once.add(key)
 
     /**
      * Rule 2: Adopt a TRADE_OPEN from the network. If we have no ticket, or ours has a different (older)

@@ -41,6 +41,13 @@ object Sync {
     @Volatile var lastError: String? = null; private set
     private var appCtx: Context? = null
     private var cachedDeviceId: String? = null
+    /** The key in memory: opening EncryptedSharedPreferences costs Keystore work on every call. */
+    @Volatile private var cachedKey: String? = null
+    @Volatile private var keyLoaded = false
+    /** Event ids already returned today (the protocol's per-day dedupe; the cursor alone can repeat on a retry). */
+    private val seenIds = HashSet<String>()
+    private var seenDay: String? = null
+    private const val TIMEOUT_MS = 8_000
 
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
@@ -57,9 +64,7 @@ object Sync {
     private fun plainPrefs(ctx: Context) = ctx.getSharedPreferences(PLAIN_FILE, Context.MODE_PRIVATE)
 
     /** True if OPS key is configured and sync is ready. */
-    fun configured(ctx: Context): Boolean {
-        return securePrefs(ctx).getString(OPS_KEY_SECRET, null) != null
-    }
+    fun configured(ctx: Context): Boolean = !getKey(ctx).isNullOrBlank()
 
     /**
      * Set the OPS key (called from settings when user enters it).
@@ -68,6 +73,7 @@ object Sync {
     fun setKey(ctx: Context, key: String): Boolean {
         return try {
             securePrefs(ctx).edit().putString(OPS_KEY_SECRET, key).apply()
+            cachedKey = key; keyLoaded = true
             true
         } catch (e: Exception) {
             false
@@ -75,11 +81,22 @@ object Sync {
     }
 
     fun getKey(ctx: Context): String? {
+        if (keyLoaded) return cachedKey
         return try {
-            securePrefs(ctx).getString(OPS_KEY_SECRET, null)
+            securePrefs(ctx).getString(OPS_KEY_SECRET, null).also { cachedKey = it; keyLoaded = true }
         } catch (e: Exception) {
             null
         }
+    }
+
+    /**
+     * Re-read today's whole event log on the next poll. Called when live watching (re)starts: the engine
+     * is rebuilt from the tick file, which does not contain a GO or trade adopted from the Mac; the merge
+     * rules are idempotent, so applying today's events again restores them (review fix).
+     */
+    @Synchronized fun resetCursor(ctx: Context) {
+        plainPrefs(ctx).edit().remove("${EVENTS_NEXT_KEY}_day").remove("${EVENTS_NEXT_KEY}_seq").apply()
+        seenIds.clear(); seenDay = null
     }
 
     private fun getDeviceId(ctx: Context): String {
@@ -119,7 +136,7 @@ object Sync {
             val body = buildJsonObject { put("event", event) }.toString()
             if (body.length > 4000) return null  // reject oversized events
             val url = Prefs.DEFAULT_WEB.trimEnd('/') + "/api/ops-remote?action=event"
-            val resp = Net.postJson(url, body, mapOf("x-ops-key" to key), timeoutMs = 15_000)
+            val resp = Net.postJson(url, body, mapOf("x-ops-key" to key), timeoutMs = TIMEOUT_MS)
             if (resp.code != 200) {
                 updateError("postEvent: HTTP ${resp.code}")
                 return null
@@ -152,22 +169,28 @@ object Sync {
             val lastDay = p.getString("${EVENTS_NEXT_KEY}_day", null)
             val next = if (lastDay == day) p.getInt("${EVENTS_NEXT_KEY}_seq", 0) else 0
             val url = Prefs.DEFAULT_WEB.trimEnd('/') + "/api/ops-remote?action=events&day=$day&since=$next"
-            val resp = Net.get(url, mapOf("x-ops-key" to key), timeoutMs = 15_000)
+            val resp = Net.get(url, mapOf("x-ops-key" to key), timeoutMs = TIMEOUT_MS)
             if (resp.code != 200) {
                 updateError("pollEvents: HTTP ${resp.code}")
                 return emptyList()
             }
             val reply = Json.parseToJsonElement(resp.body).jsonObject
             val eventArray = reply["events"] as? kotlinx.serialization.json.JsonArray ?: return emptyList()
-            val events = eventArray.mapNotNull { e ->
-                (e as? JsonObject)?.takeIf { event ->
-                    event["deviceId"]?.jsonPrimitive?.content != getDeviceId(ctx)  // skip own
+            val me = getDeviceId(ctx)
+            val events = synchronized(this) {
+                if (seenDay != day) { seenIds.clear(); seenDay = day }
+                eventArray.mapNotNull { e ->
+                    val ev = e as? JsonObject ?: return@mapNotNull null
+                    val id = ev["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                    if (!seenIds.add(id)) return@mapNotNull null        // dedupe per day
+                    if (ev["deviceId"]?.jsonPrimitive?.content == me) return@mapNotNull null // skip own
+                    ev
                 }
             }
             val newNext = reply["next"]?.jsonPrimitive?.longOrNull?.toInt() ?: (next + events.size)
             p.edit().putString("${EVENTS_NEXT_KEY}_day", day).putInt("${EVENTS_NEXT_KEY}_seq", newNext).apply()
             updateSync()
-            events.map { it.jsonObject }
+            events
         } catch (e: Exception) {
             updateError(e.javaClass.simpleName)
             emptyList()
@@ -188,11 +211,12 @@ object Sync {
                 put("deviceId", getDeviceId(ctx))
                 put("at", now)
                 put("feed", feed)
-                if (decision != null) put("decision", decision)
+                // the server accepts null or {state,title}; a missing key is rejected (400) — review fix
+                put("decision", decision ?: JsonNull)
                 put("app", app)
             }.toString()
             val url = Prefs.DEFAULT_WEB.trimEnd('/') + "/api/ops-remote?action=presence"
-            val resp = Net.postJson(url, body, mapOf("x-ops-key" to key), timeoutMs = 15_000)
+            val resp = Net.postJson(url, body, mapOf("x-ops-key" to key), timeoutMs = TIMEOUT_MS)
             if (resp.code == 200) {
                 updateSync()
                 return true
@@ -215,7 +239,7 @@ object Sync {
             val key = getKey(ctx) ?: return null
             if (!configured(ctx)) return null
             val url = Prefs.DEFAULT_WEB.trimEnd('/') + "/api/ops-remote?action=presence"
-            val resp = Net.get(url, mapOf("x-ops-key" to key), timeoutMs = 15_000)
+            val resp = Net.get(url, mapOf("x-ops-key" to key), timeoutMs = TIMEOUT_MS)
             if (resp.code != 200) {
                 updateError("getPresence: HTTP ${resp.code}")
                 return null
@@ -241,7 +265,7 @@ object Sync {
             val key = getKey(ctx) ?: return null
             if (!configured(ctx)) return null
             val url = Prefs.DEFAULT_WEB.trimEnd('/') + "/api/ops-remote?action=report&name=$name"
-            val resp = Net.get(url, mapOf("x-ops-key" to key), timeoutMs = 15_000)
+            val resp = Net.get(url, mapOf("x-ops-key" to key), timeoutMs = TIMEOUT_MS)
             if (resp.code != 200) {
                 updateError("getReport: HTTP ${resp.code}")
                 return null
