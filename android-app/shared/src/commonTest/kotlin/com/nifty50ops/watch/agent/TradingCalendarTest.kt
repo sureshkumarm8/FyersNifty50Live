@@ -1,16 +1,14 @@
 package com.nifty50ops.watch.agent
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import java.time.LocalDateTime
-import java.time.ZoneId
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 class TradingCalendarTest {
-    private val istZone = ZoneId.of("Asia/Kolkata")
+    /** "YYYY-MM-DDTHH:MM[:SS]" in IST → epoch ms. */
     private fun istMs(isoLocal: String): Long =
-        LocalDateTime.parse(isoLocal).atZone(istZone).toInstant().toEpochMilli()
+        com.nifty50ops.watch.engine.istEpochMs(isoLocal.substring(0, 10), isoLocal.substring(11).let { if (it.length == 5) "$it:00" else it })
 
     @Test
     fun tradingDay_weekendAndHolidayChecks() {

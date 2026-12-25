@@ -4,10 +4,10 @@ import com.nifty50ops.watch.engine.FirstGo
 import com.nifty50ops.watch.engine.Side
 import com.nifty50ops.watch.engine.manual.StopGuardState
 import com.nifty50ops.watch.engine.manual.WatchedTrade
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 class TradeWatchAlertsTest {
     private val longTrade = WatchedTrade(Side.LONG, entry = 25000.0, stop = 24980.0, target = 25030.0, at = 1_000_000L)

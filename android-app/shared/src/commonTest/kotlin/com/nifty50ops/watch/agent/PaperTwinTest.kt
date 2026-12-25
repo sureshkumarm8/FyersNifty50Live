@@ -5,18 +5,16 @@ import com.nifty50ops.watch.engine.Outcome
 import com.nifty50ops.watch.engine.OutcomeResult
 import com.nifty50ops.watch.engine.Shadow
 import com.nifty50ops.watch.engine.Side
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import java.time.LocalDateTime
-import java.time.ZoneId
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 class PaperTwinTest {
-    private val istZone = ZoneId.of("Asia/Kolkata")
+    /** "YYYY-MM-DDTHH:MM[:SS]" in IST → epoch ms. */
     private fun istMs(isoLocal: String): Long =
-        LocalDateTime.parse(isoLocal).atZone(istZone).toInstant().toEpochMilli()
+        com.nifty50ops.watch.engine.istEpochMs(isoLocal.substring(0, 10), isoLocal.substring(11).let { if (it.length == 5) "$it:00" else it })
 
     private fun sampleGo(day: String = "2026-12-24", side: Side = Side.SHORT, hms: String = "09:29:00") =
         FirstGo(side, 25400.0, 25390.0, 25410.0, 25360.0, istMs("${day}T$hms"), istMs("${day}T$hms") + 60_000, istMs("${day}T$hms") + 240_000, 25370.0, istMs("${day}T$hms") + 3_660_000)
