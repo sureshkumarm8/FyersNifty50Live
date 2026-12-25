@@ -81,6 +81,8 @@ import com.nifty50ops.watch.ui.theme.Ink
 import com.nifty50ops.watch.ui.theme.color
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 
@@ -254,10 +256,17 @@ fun SettingsScreen(s: Prefs.Settings, update: ((Prefs.Settings) -> Prefs.Setting
     var showOpsKey by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
-    LaunchedEffect(Unit) {
-        // load OPS key (masked, we don't show it)
-        if (Sync.configured(ctx)) {
-            opsKey = "••••••••"  // masked
+    // The field always starts EMPTY (review fix 2026-12-25): it used to be pre-filled with "••••••••",
+    // so pasting a key appended it to the dots and saved a wrong key. Saved state is shown as text.
+    var keySaved by remember { mutableStateOf(Sync.configured(ctx)) }
+    var keyStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun check() {
+        checking = true
+        scope.launch {
+            keyStatus = withContext(Dispatchers.IO) { Sync.verify(ctx) }
+            checking = false
         }
     }
 
@@ -284,7 +293,9 @@ fun SettingsScreen(s: Prefs.Settings, update: ((Prefs.Settings) -> Prefs.Setting
         }
         SettingCard {
             Text("Sync with the Mac", style = MaterialTheme.typography.titleMedium, color = Ink.text)
-            Text("Share the day's GO, logged trades, presence, and reports. Set the OPS key (from the Mac's config).", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Text("Share the day's GO, logged trades, presence, and reports. Use the same OPS_PUSH_KEY as the Mac (.env.local) and Vercel.", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Text(if (keySaved) "Key saved on this phone ✓ (paste a new one to replace it)" else "No key saved yet",
+                style = MaterialTheme.typography.bodySmall, color = if (keySaved) Ink.go else Ink.warn, modifier = Modifier.padding(top = 4.dp))
             OutlinedTextField(
                 opsKey, 
                 { opsKey = it }, 
@@ -296,17 +307,27 @@ fun SettingsScreen(s: Prefs.Settings, update: ((Prefs.Settings) -> Prefs.Setting
                         Icon(if (showOpsKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null, tint = Ink.muted)
                     }
                 },
-                label = { Text("OPS key", color = Ink.muted) }
+                label = { Text(if (keySaved) "New OPS key (optional)" else "OPS key", color = Ink.muted) },
+                placeholder = { Text("paste the key here", color = Ink.faint) }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                Chip("Save", selected = true) { 
-                    if (opsKey.isNotBlank() && opsKey != "••••••••") {
-                        Sync.setKey(ctx, opsKey.trim())
-                        opsKey = "••••••••"
+                Chip(if (checking) "Checking…" else "Save", selected = true) {
+                    val k = opsKey.trim()
+                    when {
+                        checking -> {}
+                        k.isEmpty() && keySaved -> check() // nothing new typed: just re-test the saved key
+                        k.isEmpty() -> keyStatus = false to "Paste the key first."
+                        k.contains('•') || k.any { it.isWhitespace() } -> keyStatus = false to "That is not a key (it contains dots or spaces). Clear the field and paste only the key."
+                        else -> { Sync.setKey(ctx, k); keySaved = true; opsKey = ""; check() }
                     }
                 }
+                if (keySaved) Chip("Test", selected = false) { if (!checking) check() }
+                if (keySaved) Chip("Clear", selected = false) { Sync.clearKey(ctx); keySaved = false; keyStatus = null; opsKey = "" }
             }
-            if (Sync.lastError != null) {
+            keyStatus?.let { (ok, msg) ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = if (ok) Ink.go else Ink.warn, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (keyStatus == null && Sync.lastError != null) {
                 Text("⚠ ${Sync.lastError}", style = MaterialTheme.typography.bodySmall, color = Ink.stop, modifier = Modifier.padding(top = 4.dp))
             }
             if (Sync.lastSyncAt > 0) {
