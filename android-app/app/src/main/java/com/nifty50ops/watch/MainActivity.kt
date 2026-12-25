@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.nifty50ops.watch.data.Paytm
 import com.nifty50ops.watch.data.Prefs
+import com.nifty50ops.watch.data.Sync
 import com.nifty50ops.watch.data.WatchRepository
 import com.nifty50ops.watch.ui.AppShell
 import com.nifty50ops.watch.ui.theme.WatchTheme
@@ -18,6 +19,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         Prefs.load(this)
         Paytm.load(this)
+        Sync.init(this)
         Notifier.channels(this)
         // replays ring the real alarm too (labelled [REPLAY]) so the 3-minute drill can be practised;
         // while live, WatchService routes alerts itself

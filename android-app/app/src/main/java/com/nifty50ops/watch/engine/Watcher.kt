@@ -39,6 +39,7 @@ class Watcher(
     var firstGo: FirstGo? = null; private set
     var shadow: Shadow? = null; private set
     var ticket: TradeTicket? = null; private set
+    @Volatile var goFromRemote = false; private set
     private var setup = SetupState()
     private var lastQuoteAt = 0L
     private val raised = HashMap<String, Long>()
@@ -227,4 +228,53 @@ class Watcher(
             ticket = t?.let { TicketView(it.loggedAt, it.side, it.entry, it.stop, it.target, it.closed) }
         ))
     }
+
+    /**
+     * Rule 1: Adopt a GO from the network if we have no GO, or the incoming barAt is earlier.
+     * Returns true if adopted. Sets goFromRemote = true only if adopted and the local watcher didn't
+     * have a GO already. Re-derives the shadow by stepping it over bars with t > barAt.
+     * Raises the GO alert if now ≤ validUntil and no GO alert was raised today (using ONE shared "go-alert" key).
+     */
+    fun adoptGo(side: Side, wall: Double, entry: Double, stop: Double, target: Double, barAt: Long, now: Long): Boolean {
+        val current = firstGo
+        if (current != null && current.barAt <= barAt) return false  // keep ours if equal or earlier
+        val plan = SetupPlan(side, wall, entry, stop, target, false, false, null, 0.0, 0.0, null, true)
+        val adopted = makeFirstGo(plan, barAt)
+        goFromRemote = current == null  // mark that this GO came from remote (not local detection)
+        firstGo = adopted
+        shadow = Shadow(side, wall, entry, stop, target, barAt, adopted.timeExitAt)
+        // re-derive shadow by stepping it over bars after barAt
+        for (bar in bars) {
+            if (bar.t > barAt && shadow?.open == true) stepShadow(shadow!!, bar)
+        }
+        // raise alert only once per day, using shared "go-alert" key for both local and remote
+        if (now <= adopted.validUntil && once.add("go-alert")) {
+            val d = decision(now)
+            alert(AlertKind.GO, d.title, d.lines.take(3).joinToString("\n"), true, now)
+        }
+        return true
+    }
+
+    /**
+     * Rule 2: Adopt a TRADE_OPEN from the network. If we have no ticket, or ours has a different (older)
+     * loggedAt, adopt it. Same loggedAt → no-op. Returns true if adopted.
+     */
+    fun adoptTicket(side: Side, entry: Double?, stop: Double?, target: Double?, loggedAt: Long): Boolean {
+        val current = ticket
+        if (current != null && current.loggedAt == loggedAt) return false  // exact same trade
+        if (current != null && current.loggedAt > loggedAt) return false  // ours is newer
+        ticket = TradeTicket(loggedAt, side, entry, stop, target)
+        return true
+    }
+
+    /**
+     * Rule 3: Close the ticket whose loggedAt matches. Returns true if closed, false if not found or already closed.
+     */
+    fun closeTicketAt(loggedAt: Long): Boolean {
+        val t = ticket ?: return false
+        if (t.loggedAt != loggedAt) return false  // not our ticket
+        t.closed = true
+        return true
+    }
 }
+

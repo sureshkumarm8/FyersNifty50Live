@@ -64,9 +64,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nifty50ops.watch.data.Prefs
+import com.nifty50ops.watch.data.Sync
 import com.nifty50ops.watch.data.WatchRepository
 import com.nifty50ops.watch.data.WatchUi
 import com.nifty50ops.watch.engine.DayState
@@ -78,6 +81,8 @@ import com.nifty50ops.watch.ui.theme.Ink
 import com.nifty50ops.watch.ui.theme.color
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 
 /** The app: navigation drawer (all screens), top bar, content, alert banner. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -113,6 +118,7 @@ fun AppShell(startDest: String? = null) {
                     dest == Dest.Decision -> HomeScreen(ui, onEntered = { entering = true })
                     dest == Dest.Today -> TodayScreen(ui)
                     dest == Dest.Replay -> ReplayScreen(ui)
+                    dest == Dest.FromTheMac -> FromTheMacScreen(ctx)
                     dest == Dest.AppSettings -> SettingsScreen(settings) { f -> Prefs.update(ctx, f) }
                     dest == Dest.Ready -> ReadyScreen(onLogin = { destId = Dest.Login.id })
                     dest == Dest.Login -> LoginScreen(onDone = { destId = Dest.Ready.id })
@@ -147,6 +153,22 @@ private fun DrawerContent(ui: WatchUi, current: Dest, focusActive: Boolean, onPi
                     Text(d?.title ?: "…", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = tone)
                 }
                 if (focusActive) Text("Focus mode on: market screens wait for the decision.", style = MaterialTheme.typography.bodySmall, color = Ink.muted, modifier = Modifier.padding(top = 4.dp))
+                // Mac presence indicator
+                val peer = ui.peer
+                if (peer != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                        val peerColor = if (peer.live) Ink.go else if (peer.offlineSinceIst != null) Ink.warn else Ink.off
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(peerColor))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (peer.live) "Mac live ✅" else if (peer.offlineSinceIst != null) "Mac offline since ${peer.offlineSinceIst}" else "Mac not configured",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = peerColor,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
             }
             Group.entries.forEach { g ->
                 Text(g.title, style = MaterialTheme.typography.labelSmall, color = Ink.faint, modifier = Modifier.padding(start = 28.dp, top = 14.dp, bottom = 4.dp))
@@ -242,6 +264,17 @@ fun ReplayScreen(ui: WatchUi) {
 @Composable
 fun SettingsScreen(s: Prefs.Settings, update: ((Prefs.Settings) -> Prefs.Settings) -> Unit) {
     var base by remember(s.webBase) { mutableStateOf(s.webBase) }
+    var opsKey by remember { mutableStateOf("") }
+    var showOpsKey by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        // load OPS key (masked, we don't show it)
+        if (Sync.configured(ctx)) {
+            opsKey = "••••••••"  // masked
+        }
+    }
+
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -261,6 +294,39 @@ fun SettingsScreen(s: Prefs.Settings, update: ((Prefs.Settings) -> Prefs.Setting
                 Chip("Save", selected = true) { update { it.copy(webBase = base.trim().ifEmpty { Prefs.DEFAULT_WEB }) } }
                 Chip("Vercel", selected = false) { base = Prefs.DEFAULT_WEB; update { it.copy(webBase = Prefs.DEFAULT_WEB) } }
                 Chip("Mac over USB", selected = false) { base = "http://localhost:5173"; update { it.copy(webBase = "http://localhost:5173") } }
+            }
+        }
+        SettingCard {
+            Text("Sync with the Mac", style = MaterialTheme.typography.titleMedium, color = Ink.text)
+            Text("Share the day's GO, logged trades, presence, and reports. Set the OPS key (from the Mac's config).", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            OutlinedTextField(
+                opsKey, 
+                { opsKey = it }, 
+                singleLine = true, 
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                visualTransformation = if (showOpsKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton({ showOpsKey = !showOpsKey }) {
+                        Icon(if (showOpsKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null, tint = Ink.muted)
+                    }
+                },
+                label = { Text("OPS key", color = Ink.muted) }
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                Chip("Save", selected = true) { 
+                    if (opsKey.isNotBlank() && opsKey != "••••••••") {
+                        Sync.setKey(ctx, opsKey.trim())
+                        opsKey = "••••••••"
+                    }
+                }
+            }
+            if (Sync.lastError != null) {
+                Text("⚠ ${Sync.lastError}", style = MaterialTheme.typography.bodySmall, color = Ink.stop, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (Sync.lastSyncAt > 0) {
+                val ago = (System.currentTimeMillis() - Sync.lastSyncAt) / 1000
+                val ageStr = if (ago < 60) "${ago}s" else if (ago < 3600) "${ago / 60}m" else "${ago / 3600}h"
+                Text("Last sync: $ageStr ago", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
             }
         }
         SettingCard {
