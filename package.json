@@ -19,14 +19,15 @@
     "runner": "node scripts/morningRunner.mjs",
     "grade": "node scripts/gradeDay.mjs",
     "promotion:check": "node scripts/promotionCheck.mjs",
-    "ops:test": "npx --yes tsx ml/journalEndpoint.test.ts && npx --yes tsx ml/opsGuard.test.ts && npx --yes tsx ml/opsState.test.ts && npx --yes tsx ml/opsWatchdog.test.ts && npx --yes tsx ml/opsAgent.replay.test.ts && npx --yes tsx ml/opsDayReplay.test.ts && npx --yes tsx ml/localAI.test.ts && npx --yes tsx ml/antigravityAuth.test.ts && npx --yes tsx ml/opsCopilot.test.ts && node ml/localRedis.test.mjs && npx --yes tsx ml/opsNoOrders.test.ts && npx --yes tsx ml/marketPulse.test.ts && npx --yes tsx ml/dayDecision.test.ts && npx --yes tsx ml/opsRemote.test.ts && npx --yes tsx ml/opsSync.test.ts && npx --yes tsx ml/embedMode.test.ts",
+    "ops:test": "npx --yes tsx ml/journalEndpoint.test.ts && npx --yes tsx ml/opsGuard.test.ts && npx --yes tsx ml/opsState.test.ts && npx --yes tsx ml/opsWatchdog.test.ts && npx --yes tsx ml/opsAgent.replay.test.ts && npx --yes tsx ml/opsDayReplay.test.ts && npx --yes tsx ml/localAI.test.ts && npx --yes tsx ml/antigravityAuth.test.ts && npx --yes tsx ml/opsCopilot.test.ts && node ml/localRedis.test.mjs && npx --yes tsx ml/opsNoOrders.test.ts && npx --yes tsx ml/marketPulse.test.ts && npx --yes tsx ml/dayDecision.test.ts && npx --yes tsx ml/opsRemote.test.ts && npx --yes tsx ml/opsSync.test.ts && npx --yes tsx ml/embedMode.test.ts && npx --yes tsx ml/syncContract.test.ts",
     "ops:ask": "node ops/cli.mjs",
     "ops:daemon": "node scripts/opsDaemon.mjs",
     "backtest:sniper": "node ml/backtest/sniperCore.mjs",
     "replay:sniper": "npx --yes tsx scripts/sniperReplay.ts",
     "wall:model": "WALL_EXPORT=data/wallModel/confirmations.json npx --yes tsx scripts/wallEvidenceReplay.ts && npx --yes tsx scripts/wallModel.ts",
     "agent:check": "python3 -m agent.supervisor --check",
-    "agent:daemon": "python3 -m agent.supervisor --daemon"
+    "agent:daemon": "python3 -m agent.supervisor --daemon",
+    "sync:contract": "(cd android-app && ./gradlew -q :app:testDebugUnitTest --tests '*SyncWireContractTest*') && npx --yes tsx ml/syncContract.test.ts && (cd android-app && ./gradlew -q :app:testDebugUnitTest --tests '*SyncWireContractTest*' --rerun-tasks -i | grep -E 'SyncWireContractTest:|FAILED|AssertionError' || true)"
   },
   "dependencies": {
     "@google/genai": "^1.33.0",

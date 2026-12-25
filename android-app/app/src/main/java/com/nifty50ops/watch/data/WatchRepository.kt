@@ -178,18 +178,11 @@ object WatchRepository {
                 // the alerts (sentOnce), so a restart does not post it again
                 val goToPost = if (g != null && !w.goFromRemote && w.markOnce("sync-go")) {
                     appCtx?.let { saveSent(it) }
-                    buildJsonObject {
-                        put("side", g.side.name); put("wall", g.wall); put("entry", g.entry)
-                        put("stop", g.stop); put("target", g.target); put("barAt", g.barAt)
-                    }
+                    SyncWire.go(g.side, g.wall, g.entry, g.stop, g.target, g.barAt)
                 } else null
                 Snap(
-                    feed = buildJsonObject {
-                        put("live", last != null && now - last.t <= 90_000)
-                        put("lastTickAt", last?.t)
-                        put("ticks", w.ticks.size)
-                    },
-                    decision = buildJsonObject { put("state", d.state.name); put("title", d.title) },
+                    feed = SyncWire.feed(last != null && now - last.t <= 90_000, last?.t, w.ticks.size),
+                    decision = SyncWire.decision(d.state.name, d.title),
                     goToPost = goToPost
                 )
             }
@@ -218,24 +211,9 @@ object WatchRepository {
         }
     }
 
-    /** Merge rules 1–3 for one event. A malformed event is skipped, never aborting the rest. */
+    /** Merge rules 1–3 (SyncWire.apply); a changed ticket is persisted for restarts. */
     private fun applyEvent(ctx: Context, w: Watcher, ev: JsonObject, now: Long) {
-        val type = ev["type"]?.jsonPrimitive?.content ?: return
-        val data = ev["data"] as? JsonObject ?: return
-        fun num(k: String) = data[k]?.takeIf { it !is JsonNull }?.jsonPrimitive?.doubleOrNull
-        fun long(k: String) = data[k]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull
-        val side = data["side"]?.jsonPrimitive?.content?.let { s -> runCatching { Side.valueOf(s) }.getOrNull() }
-        when (type) {
-            "GO" -> {
-                if (side == null) return
-                w.adoptGo(side, num("wall") ?: return, num("entry") ?: return, num("stop") ?: return, num("target") ?: return, long("barAt") ?: return, now)
-            }
-            "TRADE_OPEN" -> {
-                if (side == null) return
-                if (w.adoptTicket(side, num("entry"), num("stop"), num("target"), long("loggedAt") ?: return)) saveTicket(ctx)
-            }
-            "TRADE_CLOSE" -> if (w.closeTicketAt(long("loggedAt") ?: return)) saveTicket(ctx)
-        }
+        if (SyncWire.apply(w, ev, now) == SyncWire.Applied.TICKET) saveTicket(ctx)
     }
 
     /** Mac presence → chip state. Live = seen within 90 s with its feed live (SYNC_PROTOCOL.md §2). */
@@ -326,13 +304,7 @@ object WatchRepository {
             if (live) {
                 saveTicket(ctx)
                 // post TRADE_OPEN event
-                val data = buildJsonObject {
-                    put("side", side.name)
-                    put("entry", entry)
-                    put("stop", stop)
-                    put("target", target)
-                    put("loggedAt", now)
-                }
+                val data = SyncWire.tradeOpen(side, entry, stop, target, now)
                 io.launch { Sync.postEvent(ctx, "TRADE_OPEN", data) }
             }
         }
@@ -346,10 +318,7 @@ object WatchRepository {
                 saveTicket(ctx)
                 // post TRADE_CLOSE event
                 if (t != null) {
-                    val data = buildJsonObject {
-                        put("loggedAt", t.loggedAt)
-                        put("closedAt", Clock.now())
-                    }
+                    val data = SyncWire.tradeClose(t.loggedAt, Clock.now())
                     io.launch { Sync.postEvent(ctx, "TRADE_CLOSE", data) }
                 }
             }

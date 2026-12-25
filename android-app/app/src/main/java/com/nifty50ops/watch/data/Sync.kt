@@ -122,17 +122,7 @@ object Sync {
             if (!configured(ctx)) return null
             val now = Clock.now()
             val day = istDate(now)
-            val id = "${now}-phone-${Random.nextInt(0, 46656).toString(36).padStart(4, '0')}"  // 46656 = 36^4
-            val event = buildJsonObject {
-                put("id", id)
-                put("v", 1)
-                put("day", day)
-                put("at", now)
-                put("device", "phone")
-                put("deviceId", getDeviceId(ctx))
-                put("type", type)
-                put("data", data)
-            }
+            val event = SyncWire.event(type, data, now, getDeviceId(ctx))
             val body = buildJsonObject { put("event", event) }.toString()
             if (body.length > 4000) return null  // reject oversized events
             val url = Prefs.DEFAULT_WEB.trimEnd('/') + "/api/ops-remote?action=event"
@@ -206,15 +196,7 @@ object Sync {
             val key = getKey(ctx) ?: return false
             if (!configured(ctx)) return false
             val now = Clock.now()
-            val body = buildJsonObject {
-                put("device", "phone")
-                put("deviceId", getDeviceId(ctx))
-                put("at", now)
-                put("feed", feed)
-                // the server accepts null or {state,title}; a missing key is rejected (400) — review fix
-                put("decision", decision ?: JsonNull)
-                put("app", app)
-            }.toString()
+            val body = SyncWire.presence(getDeviceId(ctx), now, feed, decision, app).toString()
             val url = Prefs.DEFAULT_WEB.trimEnd('/') + "/api/ops-remote?action=presence"
             val resp = Net.postJson(url, body, mapOf("x-ops-key" to key), timeoutMs = TIMEOUT_MS)
             if (resp.code == 200) {
@@ -310,13 +292,7 @@ object Sync {
                 updateError("ticks too large")
                 return false
             }
-            val body = buildJsonObject {
-                put("day", day)
-                put("device", "phone")
-                put("encoding", "gzip-base64")
-                put("count", ticks.size)
-                put("body", base64Body)
-            }.toString()
+            val body = SyncWire.ticks(day, ticks.size, base64Body).toString()
             val url = Prefs.DEFAULT_WEB.trimEnd('/') + "/api/ops-remote?action=ticks"
             val resp = Net.postJson(url, body, mapOf("x-ops-key" to key), timeoutMs = 30_000)
             if (resp.code == 200) {
