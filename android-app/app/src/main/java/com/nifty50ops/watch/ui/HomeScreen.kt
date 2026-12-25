@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,8 @@ import com.nifty50ops.watch.engine.fmtIn
 import com.nifty50ops.watch.engine.istClock
 import com.nifty50ops.watch.engine.istDayLabel
 import com.nifty50ops.watch.engine.num
+import com.nifty50ops.watch.trades.TradeLog
+import com.nifty50ops.watch.trades.TradeRecord
 import com.nifty50ops.watch.ui.theme.Ink
 import com.nifty50ops.watch.ui.theme.Numbers
 import com.nifty50ops.watch.ui.theme.color
@@ -65,7 +68,7 @@ import com.nifty50ops.watch.ui.theme.color
 private val Card = RoundedCornerShape(20.dp)
 
 @Composable
-fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, onOpenTrades: () -> Unit = {}, modifier: Modifier = Modifier) {
     val manual by com.nifty50ops.watch.data.WatchRepository.manual.collectAsState()
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
@@ -87,6 +90,7 @@ fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, modifier: Modifier = Modifier
         if (d != null) {
             DecisionHero(d, ui.now)
             if (d.state == DayState.GO || d.state == DayState.IN_TRADE || (d.state == DayState.MISSED && d.go != null)) LevelsGrid(d, ui.now)
+            ui.openTrade?.let { OpenTradeBanner(it, onOpenTrades) }
             ActionRow(d, ui.goSkippedBarAt, onEntered)
         }
         PeerChip(ui.peer)
@@ -204,6 +208,38 @@ fun LevelsGrid(d: DayDecision, now: Long) {
                 Level("TIME EXIT", exitAt?.let { istClock(it) } ?: "?", if (exitAt != null && now >= exitAt) Ink.warn else Ink.done, "if neither is hit", Modifier.weight(1f))
             }
         }
+    }
+}
+
+@Composable
+private fun OpenTradeBanner(trade: TradeRecord, onClick: () -> Unit) {
+    val livePts = trade.livePts
+    val color = when {
+        livePts == null -> Ink.done
+        livePts > 0 -> Ink.go
+        livePts < 0 -> Ink.stop
+        else -> Ink.text
+    }
+    val ptsLabel = livePts?.let { "${TradeLog.signed(it)} pts" } ?: "live"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "Open trade · $ptsLabel · ${trade.heldMin} min",
+            style = Numbers.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            color = color,
+            modifier = Modifier.weight(1f)
+        )
+        Text("View →", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Ink.text)
     }
 }
 

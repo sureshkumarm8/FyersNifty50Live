@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nifty50ops.watch.data.Prefs
 import com.nifty50ops.watch.data.Sync
+import com.nifty50ops.watch.data.TickStore
 import com.nifty50ops.watch.data.WatchRepository
 import com.nifty50ops.watch.data.WatchUi
 import com.nifty50ops.watch.engine.DayState
@@ -92,11 +93,22 @@ import androidx.compose.material.icons.filled.VisibilityOff
 fun AppShell(startDest: String? = null, deepLink: String? = null, onDeepLinkConsumed: () -> Unit = {}) {
     val ctx = LocalContext.current
     val ui by WatchRepository.ui.collectAsState()
+    val tradesUi by WatchRepository.trades.collectAsState()
     val settings by Prefs.settings.collectAsState()
     var destId by rememberSaveable { mutableStateOf(startDest ?: Dest.Decision.id) }
+    var prevDestId by rememberSaveable { mutableStateOf(Dest.Decision.id) }
+    var journalDay by rememberSaveable { mutableStateOf<String?>(null) }
+    var journalStop by rememberSaveable { mutableStateOf<Double?>(null) }
+    fun navigate(to: String, clearJournalOverride: Boolean = true) {
+        if (to != destId) {
+            if (to == Dest.Journal.id) prevDestId = destId
+            else if (clearJournalOverride) { journalDay = null; journalStop = null }
+            destId = to
+        }
+    }
     LaunchedEffect(deepLink) {
         if (!deepLink.isNullOrBlank()) {
-            destId = deepLink
+            navigate(deepLink)
             onDeepLinkConsumed()
         }
     }
@@ -109,13 +121,19 @@ fun AppShell(startDest: String? = null, deepLink: String? = null, onDeepLinkCons
 
     val focusActive = settings.focusMode && Focus.locks(ui.decision) && System.currentTimeMillis() > unlockedUntil
     BackHandler(enabled = drawer.isOpen || dest != Dest.Decision) {
-        if (drawer.isOpen) scope.launch { drawer.close() } else destId = if (dest == Dest.Journal) Dest.ManualNative.id else Dest.Decision.id
+        if (drawer.isOpen) scope.launch { drawer.close() }
+        else if (dest == Dest.Journal) {
+            journalDay = null; journalStop = null
+            destId = prevDestId
+        } else {
+            destId = Dest.Decision.id
+        }
     }
 
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
-            DrawerContent(ui, dest, focusActive) { d -> destId = d.id; scope.launch { drawer.close() } }
+            DrawerContent(ui, dest, focusActive) { d -> navigate(d.id); scope.launch { drawer.close() } }
         }
     ) {
         Scaffold(containerColor = Ink.bg, topBar = { TopBar(ui, dest) { scope.launch { drawer.open() } } }) { pad ->
@@ -123,8 +141,17 @@ fun AppShell(startDest: String? = null, deepLink: String? = null, onDeepLinkCons
                 val gate = dest.gated && focusActive
                 when {
                     gate -> FocusGate(ui.decision!!, dest.label, onBack = { destId = Dest.Decision.id }, onUnlock = { unlockedUntil = System.currentTimeMillis() + Focus.UNLOCK_MS })
-                    dest == Dest.Decision -> HomeScreen(ui, onEntered = { entering = true })
-                    dest == Dest.Agent -> AgentScreen(onNavigate = { target -> destId = target }, onOpenPaperTwin = { destId = Dest.PaperTwin.id })
+                    dest == Dest.Decision -> HomeScreen(ui, onEntered = { entering = true }, onOpenTrades = { navigate(Dest.Trades.id) })
+                    dest == Dest.Agent -> AgentScreen(onNavigate = { target -> navigate(target) }, onOpenPaperTwin = { navigate(Dest.PaperTwin.id) })
+                    dest == Dest.Trades -> TradesScreen(
+                        trades = tradesUi,
+                        onCloseTrade = { WatchRepository.closeTrade() },
+                        onJournalTrade = { day, stop ->
+                            journalDay = day
+                            journalStop = stop
+                            navigate(Dest.Journal.id, clearJournalOverride = false)
+                        }
+                    )
                     dest == Dest.PaperTwin -> PaperTwinScreen(ui)
                     dest == Dest.Today -> TodayScreen(ui)
                     dest == Dest.Replay -> ReplayScreen(ui)
@@ -133,19 +160,25 @@ fun AppShell(startDest: String? = null, deepLink: String? = null, onDeepLinkCons
                         val manual by WatchRepository.manual.collectAsState()
                         com.nifty50ops.watch.ui.manual.ManualScreen(manual,
                             onTicket = { input, check, gate, reason, context -> WatchRepository.logManualTicket(ctx, input, check, gate, reason, context) },
-                            onOpenJournal = { destId = Dest.Journal.id })
+                            onOpenJournal = { journalDay = null; journalStop = null; navigate(Dest.Journal.id, clearJournalOverride = false) })
                     }
                     dest == Dest.Journal -> {
                         val manual by WatchRepository.manual.collectAsState()
-                        val day = manual.day.ifEmpty { com.nifty50ops.watch.engine.istDate(ui.now) }
+                        val todayDay = manual.day.ifEmpty { com.nifty50ops.watch.engine.istDate(ui.now) }
+                        val day = journalDay ?: todayDay
+                        val dayTicks = remember(day, manual.dayTicks.size, ui.mode) {
+                            if (day == manual.day && manual.dayTicks.isNotEmpty()) manual.dayTicks
+                            else TickStore.read(ctx, day)
+                        }
+                        val defaultStop = journalStop ?: manual.watched?.stop
                         val draft = remember(day, ui.firstGo, ui.decision?.ticket) { WatchRepository.currentJournalDraft(ctx, day) }
-                        com.nifty50ops.watch.ui.manual.JournalScreen(day, manual.dayTicks, manual.watched?.stop, draft = draft, onSave = { list ->
+                        com.nifty50ops.watch.ui.manual.JournalScreen(day, dayTicks, defaultStop, draft = draft, onSave = { list ->
                             list.forEach { j -> WatchRepository.saveJournalTrade(ctx, day, j.trip, j.ex, j.charges, j.stop, j.feelings, j.setupType, j.setup, j.confirmed, j.exitDriver, j.exitNote, j.rules, j.lesson, j.row) }
                         })
                     }
                     dest == Dest.AppSettings -> SettingsScreen(settings) { f -> Prefs.update(ctx, f) }
-                    dest == Dest.Ready -> ReadyScreen(onLogin = { destId = Dest.Login.id })
-                    dest == Dest.Login -> LoginScreen(onDone = { destId = Dest.Ready.id })
+                    dest == Dest.Ready -> ReadyScreen(onLogin = { navigate(Dest.Login.id) })
+                    dest == Dest.Login -> LoginScreen(onDone = { navigate(Dest.Ready.id) })
                     dest is Dest.Web -> WebScreen(web, settings.webBase, dest)
                 }
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { AlertBanner(ui.alerts.firstOrNull(), ui.now) }
