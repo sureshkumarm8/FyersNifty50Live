@@ -86,7 +86,9 @@ export default function DecisionBanner() {
   const load = useCallback(async () => {
     if (local) {
       const st = await fetchCopilot();
-      if (st && (st as any).decision) { setDecision((st as any).decision); setError(null); } else setError('Ops server not reachable');
+      // reachable but without a decision = a server started before Today's Decision existed
+      if (st && (st as any).decision) { setDecision((st as any).decision); setError(null); }
+      else setError(st ? 'Mac server is running older code: restart npm run dev' : 'Mac server not reachable: is npm run dev running?');
       return;
     }
     if (!key) return;
