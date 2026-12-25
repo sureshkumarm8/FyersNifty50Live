@@ -26,7 +26,8 @@ import { createRuntime } from './runtime.mjs';
 import { saveProviderChoice, SERVER_PROVIDERS } from './config.mjs';
 import { stateStore } from './stateStore.mjs';
 import { TOOL_BY_NAME } from './tools.mjs';
-import { copilot, setCopilotPush, setCopilotSync } from './copilot.mjs';
+import { copilot, setCopilotPush, setCopilotSync, setCopilotWord } from './copilot.mjs';
+import { wordWithModel } from './daemonJobs.mjs';
 import { remote } from './remote.mjs';
 import { sync } from './sync.mjs';
 import { manualRecord } from './manualRecord.mjs';
@@ -92,6 +93,12 @@ setCopilotPush((kind, title, body, opts) => {
     .finally(() => remote.publish(copilot.decision(), { force: true }));
 });
 setCopilotSync(sync);
+// v1.2 agent reports: the configured model may reword brief/review texts; ops/agentReports.mjs keeps the
+// deterministic text whenever the model fails, times out or writes a number that is not in the facts.
+setCopilotWord((instruction, facts, fallback) => {
+  const rt = createRuntime({ level: 0 });
+  return wordWithModel({ useModel: true, provider: rt.provider, config: rt.config }, instruction, facts, fallback);
+});
 const publishDecision = () => { try { remote.publish(copilot.decision()); } catch (err) { console.warn('[Ops] publish:', err.message); } };
 
 let copilotClock = null;
