@@ -35,6 +35,12 @@ struct AppShell: View {
         switch d {
         case .decision: DecisionView(openReplay: { destId = Dest.replay.rawValue })
         case .replay: ReplayView(openDecision: { destId = Dest.decision.rawValue })
+        case .manual: ManualView(openJournal: { destId = Dest.journal.rawValue })
+        case .journal: JournalView()
+        case .agent: AgentView(openPaperTwin: { destId = Dest.paperTwin.rawValue })
+        case .paperTwin: PaperTwinView()
+        case .cockpit, .stocks, .options, .history, .preMarket, .aiLab, .vision, .paper, .webManual, .autoTrade, .nifty50Ops, .webSettings:
+            WebContainerView(dest: d)
         }
     }
 }
