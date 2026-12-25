@@ -39,6 +39,7 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
     data object AppSettings : Dest("appsettings", "App settings", Icons.Filled.Tune, Group.SYSTEM)
     data object Ready : Dest("ready", "Watch setup", Icons.Filled.NotificationsActive, Group.TRADE)
     data object Login : Dest("login", "Paytm login", Icons.Filled.Login, Group.SYSTEM)
+    data object FromTheMac : Dest("from-mac", "From the Mac", Icons.Filled.Timeline, Group.RESEARCH)
 
     // web
     class Web(id: String, label: String, icon: ImageVector, group: Group, val view: String, gated: Boolean = false, needsMac: Boolean = false) :
@@ -61,7 +62,7 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
         // lazy: Dest's companion is initialised while the Decision/Today objects are still being
         // created, so an eager list held null for them (crash on start, 2026-12-25)
         val all: List<Dest> by lazy { listOf(
-            Decision, Today, Ready, Manual,
+            Decision, Today, Ready, Manual, FromTheMac,
             Cockpit, Stocks, Options, History,
             PreMarket, Ai, Vision, Paper, Replay,
             AutoTrade, Ops, WebSettings, AppSettings

@@ -9,6 +9,7 @@
  *   GET  /api/ops/ticks    today's ticks {t, spot, oiLadder} (?since=ms), every reading for the Manual tab
  *   GET  /api/ops/copilot  live co-pilot: walls, setup stages, in-app alerts, PAPER shadow, watched trade, Today's Decision
  *   GET  /api/ops/remote   phone link status (publishing to Vercel, phones subscribed, last error)
+ *   GET  /api/ops/sync     device sync status (configured, lastPollAt, lastError, phone presence)
  *   POST /api/ops/remote-test  send a test notification to every subscribed phone
  *   GET  /api/ops/health   deterministic health checks, no LLM
  *   GET  /api/ops/events   timeline: daemon runs, notifications, alerts, answers (?since=ms)
@@ -25,8 +26,9 @@ import { createRuntime } from './runtime.mjs';
 import { saveProviderChoice, SERVER_PROVIDERS } from './config.mjs';
 import { stateStore } from './stateStore.mjs';
 import { TOOL_BY_NAME } from './tools.mjs';
-import { copilot, setCopilotPush } from './copilot.mjs';
+import { copilot, setCopilotPush, setCopilotSync } from './copilot.mjs';
 import { remote } from './remote.mjs';
+import { sync } from './sync.mjs';
 import { manualRecord } from './manualRecord.mjs';
 import { readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -89,6 +91,7 @@ setCopilotPush((kind, title, body, opts) => {
     .catch(err => console.warn('[Ops] push:', err.message))
     .finally(() => remote.publish(copilot.decision(), { force: true }));
 });
+setCopilotSync(sync);
 const publishDecision = () => { try { remote.publish(copilot.decision()); } catch (err) { console.warn('[Ops] publish:', err.message); } };
 
 let copilotClock = null;
@@ -99,7 +102,8 @@ function startCopilotClock() {
     premarketRows: readJournal('premarket', { limit: 0 }),
     preflight: () => runPreflight(),
     chartsToday: () => chartFilesToday(),
-    repullCharts: () => guardedChartPull()
+    repullCharts: () => guardedChartPull(),
+    journalRecord: () => manualRecord().slice(0, 30)
   }).catch(err => console.warn('[Ops] co-pilot clock:', err.message)).finally(publishDecision);
   // the clock keeps publishing when the app tab dies, so the phone sees NO_DATA, not a frozen WAITING
   copilotClock = setInterval(run, 30_000);
@@ -153,6 +157,10 @@ export async function handleOpsRoute(req, res, reqUrl, { port }) {
     if (path === '/api/ops/remote' && req.method === 'GET') {
       if (reqUrl.searchParams.get('fresh')) { try { await remote.subscriptions(true); } catch { /* status shows the error */ } }
       return json(res, 200, remote.status());
+    }
+
+    if (path === '/api/ops/sync' && req.method === 'GET') {
+      return json(res, 200, sync.status());
     }
 
     if (path === '/api/ops/remote-test' && req.method === 'POST') {

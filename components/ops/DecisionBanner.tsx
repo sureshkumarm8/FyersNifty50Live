@@ -57,6 +57,7 @@ const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 interface RemoteRecord { decision: DayDecision | null; publishedAt: number | null; vapidPublicKey: string | null; serverNow: number }
 interface RemoteStatus { configured: boolean; publishing: boolean; lastPublishAt: number | null; lastPushAt: number | null; phones: number; lastError: string | null }
+interface SyncStatus { configured: boolean; lastPollAt: number | null; lastError: string | null; phone: { at: number; live: boolean } | null }
 
 async function fetchRemote(key: string): Promise<RemoteRecord> {
   const r = await fetch('/api/ops-remote?action=decision', { cache: 'no-store', headers: { 'x-ops-key': key } });
@@ -75,6 +76,7 @@ export default function DecisionBanner() {
   const [keyDraft, setKeyDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [link, setLink] = useState<RemoteStatus | null>(null);
+  const [syncState, setSyncState] = useState<SyncStatus | null>(null);
   const [pushState, setPushState] = useState<'unknown' | 'on' | 'off' | 'unsupported' | 'denied'>('unknown');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -119,12 +121,14 @@ export default function DecisionBanner() {
   // opened from a notification
   useEffect(() => { if (new URLSearchParams(location.search).get('decision')) setOpen(true); }, []);
 
-  // Mac: phone-link status
+  // Mac: phone-link & device-sync status
   useEffect(() => {
     if (!local) return;
     const get = () => fetch('/api/ops/remote', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(setLink).catch(() => {});
+    const getSync = () => fetch('/api/ops/sync', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(setSyncState).catch(() => {});
     fetch('/api/ops/remote?fresh=1', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(setLink).catch(() => {});
-    const id = setInterval(get, 30_000);
+    getSync();
+    const id = setInterval(() => { get(); getSync(); }, 30_000);
     return () => clearInterval(id);
   }, [local]);
 
@@ -240,6 +244,9 @@ export default function DecisionBanner() {
                 : <span>📱 phone alerts not configured (OPS_PUSH_KEY / VAPID keys in .env.local)</span>
             )}
             {local && link?.configured && <button type="button" disabled={busy} onClick={testPush} className="rounded border border-slate-600 px-2 py-0.5 text-slate-300 hover:text-white">Send test alert</button>}
+            {local && syncState?.configured && syncState.phone && (
+              <span>{syncState.phone.live ? '📱 Phone live' : `Phone offline since ${clock(syncState.phone.at)}`}</span>
+            )}
             {!local && pushState === 'on' && <span>🔔 alerts on</span>}
             {!local && pushState === 'off' && (isIOS() && !isStandalone()
               ? <span className="text-amber-300">iPhone: Share → Add to Home Screen, open from the icon, then enable alerts.</span>
