@@ -131,9 +131,9 @@ class SyncWireContractTest {
         assertEquals("ios", presence["app"]!!.jsonPrimitive.content)
         assertTrue(presence["decision"] is JsonNull)
 
-        // api/_opsRemote.js accepts only device === "phone" for action=ticks
+        // v1.2: the iPhone's ticks are stored apart from the Android phone's (ops:ticks:iphone:<day>)
         val ticks = Json.parseToJsonElement(bridge.ticksJson("2026-12-24", 1, "H4sI")).jsonObject
-        assertEquals("phone", ticks["device"]!!.jsonPrimitive.content)
+        assertEquals("iphone", ticks["device"]!!.jsonPrimitive.content)
         assertEquals("gzip-base64", ticks["encoding"]!!.jsonPrimitive.content)
     }
 }
