@@ -89,6 +89,32 @@ object Sync {
         }
     }
 
+    /** Forget the key (settings → Clear). */
+    fun clearKey(ctx: Context) {
+        runCatching { securePrefs(ctx).edit().remove(OPS_KEY_SECRET).apply() }
+        cachedKey = null; keyLoaded = true
+    }
+
+    /**
+     * Test the saved key against the Vercel hub (one presence GET) and say what is wrong in plain words.
+     * Blocking: call on IO. Never includes the key in the message.
+     */
+    fun verify(ctx: Context): Pair<Boolean, String> {
+        val key = getKey(ctx) ?: return false to "No key saved."
+        return try {
+            val r = Net.get(Prefs.DEFAULT_WEB.trimEnd('/') + "/api/ops-remote?action=presence", mapOf("x-ops-key" to key), timeoutMs = TIMEOUT_MS)
+            val err = runCatching { Json.parseToJsonElement(r.body).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+            when {
+                r.code == 200 -> { updateSync(); true to "Vercel accepts the key ✅ Sync is ready." }
+                r.code == 503 -> false to "Saved. Vercel has no OPS_PUSH_KEY yet: add it in Vercel → Settings → Environment Variables, then Redeploy."
+                r.code == 401 -> false to "Saved, but Vercel rejects this key: it must be exactly the Mac's OPS_PUSH_KEY (.env.local)."
+                else -> false to "Saved. Vercel answered HTTP ${r.code}${err?.let { ": $it" } ?: ""}."
+            }
+        } catch (e: Exception) {
+            false to "Saved. Could not reach Vercel (${e.javaClass.simpleName}); check the connection."
+        }
+    }
+
     /**
      * Re-read today's whole event log on the next poll. Called when live watching (re)starts: the engine
      * is rebuilt from the tick file, which does not contain a GO or trade adopted from the Mac; the merge
