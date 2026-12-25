@@ -57,6 +57,9 @@ targets:
         UIBackgroundModes: [fetch, processing]
         BGTaskSchedulerPermittedIdentifiers: [com.nifty50ops.watch.ios.refresh]
         ITSAppUsesNonExemptEncryption: false
+        # web screens may load the Mac's dev server (http://localhost:5173 / a .local name / LAN IP)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nifty50ops.watch.ios

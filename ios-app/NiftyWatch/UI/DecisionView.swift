@@ -18,6 +18,7 @@ struct DecisionView: View {
                     IdleCard(openReplay: openReplay)
                 }
                 MarketCard(ui: ui)
+                DecisionWallMap()
             }
             .padding(.horizontal, 16).padding(.bottom, 24)
         }

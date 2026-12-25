@@ -1,248 +1,243 @@
 import SwiftUI
 import NiftyEngine
 
-/// AGENT SCREEN — brief, GO explanation, review, weekly health, paper twin.
+/**
+ * AGENT — the Mac's v1.2 reports on the phone (port of Android ui/AgentScreen.kt): morning brief, GO
+ * explanation, EOD review and weekly health, parsed by the shared AgentReports code. The Android screen
+ * also carries the phone's self-check; on the iPhone that lives on the Watch setup screen
+ * (`openWatchSetup`, wired by AppShell when that screen exists).
+ */
 struct AgentView: View {
-    @EnvironmentObject var model: WatchModel
-    @State private var reports: AgentReportsState?
-    @State private var loadingState = ""
-    @State private var refreshTimer: Timer?
     let openPaperTwin: () -> Void
+    var openWatchSetup: (() -> Void)?
+    @ObservedObject private var store = AgentReportStore.shared
+    @State private var tick = 0
 
     var body: some View {
+        let _ = tick
+        let r = store.reports
+        let cdSec = ["brief", "go", "review", "health"].map { store.cooldownRemainingMs($0) }.min().map { $0 / 1000 } ?? 0
         ScrollView {
             VStack(spacing: 14) {
-                if let reports = reports {
-                    // Brief card
-                    if case .data(let brief) = reports.brief {
-                        BriefCard(report: brief)
-                    } else {
-                        PlaceholderCard(title: "BRIEF", status: reports.brief.status.description)
+                SelfCheckLink(open: openWatchSetup)
+                HStack(spacing: 6) {
+                    LabelText("MAC REPORTS")
+                    Spacer()
+                    if store.loading { ProgressView().controlSize(.small).tint(Ink.done).padding(.trailing, 2) }
+                    Chip(text: "Paper twin", selected: false, action: openPaperTwin)
+                    Chip(text: cdSec > 0 ? "Wait \(cdSec)s" : "Refresh", selected: cdSec == 0) {
+                        if cdSec == 0 { Task { await store.refreshAgentReports() } }
                     }
-
-                    // GO explanation card
-                    if case .data(let go) = reports.go {
-                        GoCard(report: go)
-                    } else {
-                        PlaceholderCard(title: "GO EXPLANATION", status: reports.go.status.description)
-                    }
-
-                    // Review card
-                    if case .data(let review) = reports.review {
-                        ReviewCard(report: review)
-                    } else {
-                        PlaceholderCard(title: "REVIEW", status: reports.review.status.description)
-                    }
-
-                    // Health card
-                    if case .data(let health) = reports.health {
-                        HealthCard(report: health)
-                    } else {
-                        PlaceholderCard(title: "HEALTH", status: reports.health.status.description)
-                    }
-
-                    // Paper card link
-                    Button(action: openPaperTwin) {
-                        HStack {
-                            Text("Paper Twin Scoreboard →")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Ink.text)
-                            Spacer()
-                            Image(systemName: "arrow.right")
-                                .foregroundStyle(Ink.muted)
-                        }
-                        .padding(16)
-                        .frame(maxWidth: .infinity)
-                        .background(Ink.surface, in: RoundedRectangle(cornerRadius: 20))
-                        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Ink.line, lineWidth: 1))
-                    }
-                } else {
-                    PlaceholderCard(title: "AGENT", status: loadingState)
                 }
+                if !store.syncConfigured {
+                    AgentCard(border: Ink.warn.opacity(0.45)) {
+                        Text("Sync is not configured on this phone. Add your OPS key in App settings to receive Mac reports.").font(.footnote).foregroundStyle(Ink.warn)
+                    }
+                }
+                BriefCard(res: r.brief)
+                GoExplainCard(res: r.go)
+                ReviewCard(res: r.review)
+                HealthCard(res: r.health)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 16).padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
-        .background(Ink.bg)
-        .onAppear {
-            fetchReports()
-            startRefreshTimer()
-        }
-        .onDisappear {
-            refreshTimer?.invalidate()
-        }
-    }
-
-    private func fetchReports() {
-        Task {
-            do {
-                // Fetch agent reports off-main thread with 2-min throttle
-                // This would call SyncClient.shared.reportJSON with appropriate filtering
-                // For now, placeholder implementation
-                loadingState = "Fetching from Mac..."
-            } catch {
-                loadingState = "Error: \(error.localizedDescription)"
+        .task { await store.refreshAgentReports() }
+        .task {
+            // the countdown on the Refresh chip, and a new IST day re-classifying the cached reports
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                tick &+= 1
             }
         }
     }
+}
 
-    private func startRefreshTimer() {
-        refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 120, repeats: false) { _ in
-            fetchReports()
+private struct SelfCheckLink: View {
+    let open: (() -> Void)?
+    var body: some View {
+        if let open {
+            AgentCard {
+                HStack {
+                    LabelText("SELF-CHECK")
+                    Spacer()
+                    Chip(text: "Watch setup", selected: false, action: open)
+                }
+                Text("Notifications, the live feed, Paytm login and sync are checked on the Watch setup screen.").font(.footnote).foregroundStyle(Ink.muted)
+            }
         }
     }
+}
+
+private struct AgentCard<Content: View>: View {
+    var border: Color = Ink.line
+    var bg: Color = Ink.surface
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) { content() }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(bg, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(border, lineWidth: 1))
+    }
+}
+
+struct ReportBadge: View {
+    let text: String
+    let color: Color
+    var body: some View {
+        Text(text).font(.system(size: 10, weight: .bold)).tracking(0.6).foregroundStyle(color)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(color.opacity(0.5), lineWidth: 1))
+    }
+}
+
+private struct ReportHeader: View {
+    let title: String
+    var worded: String?
+    var day: String?
+    var at: Int64?
+    var body: some View {
+        HStack {
+            LabelText(title)
+            Spacer()
+            if worded == "fallback" { ReportBadge(text: "worded by fallback", color: Ink.warn) }
+        }
+        let parts = [day, at.flatMap { $0 > 0 ? "\(Fmt.clock($0)) IST" : nil }].compactMap { $0 }
+        if !parts.isEmpty { Text(parts.joined(separator: " · ")).font(.footnote).foregroundStyle(Ink.faint) }
+    }
+}
+
+/// "Mac hasn't sent this yet" (+ " (last from DAY)" when the cached report is from another day).
+struct MissingText: View {
+    let status: ReportStatus
+    let day: String?
+    var body: some View {
+        let extra = status == .otherDay && !(day ?? "").trimmed.isEmpty ? " (last from \(day!))" : ""
+        Text("Mac hasn't sent this yet\(extra)").font(.footnote).foregroundStyle(Ink.faint)
+    }
+}
+
+private struct SmallLabel: View {
+    let text: String
+    let color: Color
+    var body: some View { Text(text).font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(color).padding(.top, 4) }
 }
 
 private struct BriefCard: View {
-    let report: BriefReport
+    let res: ReportResult<BriefReport>
     var body: some View {
-        CardBox {
-            LabelText("BRIEF", color: Ink.muted)
-            Text(report.title ?? "Brief from the Mac")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Ink.text)
-            if let summary = report.summary {
-                Text(summary)
-                    .font(.caption)
-                    .foregroundStyle(Ink.muted)
+        AgentCard {
+            let d = res.data
+            ReportHeader(title: "MORNING BRIEF", worded: d?.worded, day: d?.day, at: d?.at)
+            if res.status != .ok || d == nil {
+                MissingText(status: res.status, day: res.day)
+            } else if let d {
+                ForEach(Array(d.lines.enumerated()), id: \.offset) { _, line in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text("•").foregroundStyle(Ink.done)
+                        Text(line).font(.subheadline).foregroundStyle(Ink.text)
+                    }
+                }
             }
         }
     }
 }
 
-private struct GoCard: View {
-    let report: GoReport
+private struct GoExplainCard: View {
+    let res: ReportResult<GoReport>
     var body: some View {
-        CardBox {
-            LabelText("GO EXPLANATION", color: Ink.muted)
-            if let explanation = report.explanation {
-                Text(explanation)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(Ink.text)
-                if let confidence = report.confidence {
-                    HStack {
-                        Text("Confidence")
-                            .font(.caption)
-                            .foregroundStyle(Ink.muted)
-                        Spacer()
-                        Text("\(Fmt.num(confidence * 100))%")
-                            .font(.numbers(13))
-                            .foregroundStyle(Ink.go)
-                    }
+        AgentCard(border: res.status == .ok ? Ink.go.opacity(0.45) : Ink.line) {
+            let d = res.data
+            ReportHeader(title: "GO EXPLANATION", worded: d?.worded, day: d?.day, at: d?.at)
+            if res.status != .ok || d == nil {
+                MissingText(status: res.status, day: res.day)
+            } else if let d {
+                Text("\(d.side) · bar \(d.barAt > 0 ? Fmt.clock(d.barAt) : "—")").font(.headline.weight(.bold)).foregroundStyle(Ink.go)
+                Text(d.why).font(.subheadline).foregroundStyle(Ink.text)
+                if !d.killers.isEmpty {
+                    SmallLabel(text: "KILLERS / RISKS", color: Ink.warn)
+                    ForEach(d.killers, id: \.self) { Text("• \($0)").font(.footnote).foregroundStyle(Ink.warn) }
                 }
-            } else {
-                Text("No GO explanation yet")
-                    .font(.caption)
-                    .foregroundStyle(Ink.faint)
             }
         }
     }
 }
 
 private struct ReviewCard: View {
-    let report: ReviewReport
+    let res: ReportResult<ReviewReport>
     var body: some View {
-        CardBox {
-            LabelText("REVIEW", color: Ink.muted)
-            Text(report.title ?? "Review from the Mac")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Ink.text)
+        AgentCard {
+            let d = res.data
+            ReportHeader(title: "EOD REVIEW", worded: d?.worded, day: d?.day, at: d?.at)
+            if res.status != .ok || d == nil {
+                MissingText(status: res.status, day: res.day)
+            } else if let d {
+                Text(d.text).font(.subheadline).foregroundStyle(Ink.text)
+                if !d.rulesKept.isEmpty {
+                    SmallLabel(text: "RULES KEPT", color: Ink.go)
+                    ForEach(d.rulesKept, id: \.self) { Text("✓ \($0)").font(.footnote).foregroundStyle(Ink.go) }
+                }
+                if !d.rulesBroken.isEmpty {
+                    SmallLabel(text: "RULES BROKEN", color: Ink.stop)
+                    ForEach(d.rulesBroken, id: \.self) { Text("✕ \($0)").font(.footnote).foregroundStyle(Ink.stop) }
+                }
+            }
         }
     }
 }
 
 private struct HealthCard: View {
-    let report: HealthReport
+    let res: ReportResult<HealthReport>
     var body: some View {
-        CardBox {
-            LabelText("WEEKLY HEALTH", color: Ink.muted)
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(report.title ?? "System Health")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Ink.text)
-                    if let driftAlarm = report.driftAlarm, driftAlarm {
-                        Text("⚠️ Drift alarm")
-                            .font(.caption)
-                            .foregroundStyle(Ink.stop)
+        let d = res.data
+        let alarm = res.status == .ok && d?.driftAlarm == true
+        AgentCard(border: alarm ? Ink.stop : Ink.line, bg: alarm ? Ink.stop.opacity(0.08) : Ink.surface) {
+            ReportHeader(title: "WEEKLY HEALTH", worded: nil, day: d?.day, at: d?.at)
+            if res.status != .ok || d == nil {
+                MissingText(status: res.status, day: res.day)
+            } else if let d {
+                if d.driftAlarm {
+                    VStack(alignment: .leading, spacing: 2) {
+                        LabelText("DRIFT ALARM", color: Ink.stop)
+                        Text(d.driftText.trimmed.isEmpty ? "Recent performance drifted from baseline." : d.driftText).font(.subheadline.weight(.semibold)).foregroundStyle(Ink.stop)
                     }
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Ink.stop.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ink.stop, lineWidth: 1))
+                } else if !d.driftText.trimmed.isEmpty {
+                    Text(d.driftText).font(.subheadline).foregroundStyle(Ink.text)
                 }
-                Spacer()
-                if report.isStale {
-                    Text("Stale data")
-                        .font(.caption)
-                        .foregroundStyle(Ink.faint)
+                HStack(spacing: 10) {
+                    StatPill(label: "REPLAY (\(d.replayDays)d)", value: "\(d.replayWins)/\(d.replayN) · \(signedPts(d.replayPts))", color: Ink.done)
+                    StatPill(label: "LAST 10", value: "\(d.driftWins)/\(d.driftN) · \(signedPts(d.driftPts))", color: d.driftAlarm ? Ink.stop : Ink.go)
+                }
+                if !d.hygiene.isEmpty {
+                    SmallLabel(text: "HYGIENE", color: Ink.warn)
+                    ForEach(Array(d.hygiene.enumerated()), id: \.offset) { _, h in Text("• \(h.day): \(h.issue)").font(.footnote).foregroundStyle(Ink.warn) }
+                }
+                if !d.suggestions.isEmpty {
+                    SmallLabel(text: "SUGGESTIONS (TEXT ONLY · NEVER AUTO-APPLIED)", color: Ink.muted)
+                    ForEach(d.suggestions, id: \.self) { Text("• \($0)").font(.footnote).foregroundStyle(Ink.text.opacity(0.85)) }
                 }
             }
         }
     }
 }
 
-private struct PlaceholderCard: View {
-    let title: String
-    let status: String
+struct StatPill: View {
+    let label: String
+    let value: String
+    let color: Color
     var body: some View {
-        CardBox {
-            LabelText(title, color: Ink.muted)
-            Text(status.isEmpty ? "Loading…" : status)
-                .font(.caption)
-                .foregroundStyle(Ink.faint)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(Ink.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(value).font(.numbers(14, .bold)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
         }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Ink.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
-// MARK: - Agent Report Models (simplified)
-
-struct AgentReportsState {
-    enum Result<T> {
-        case data(T)
-        case missing
-        case error(String)
-
-        var status: AgentReportStatus {
-            switch self {
-            case .data: return .loaded
-            case .missing: return .missing
-            case .error: return .error
-            }
-        }
-    }
-
-    var brief: Result<BriefReport> = .missing
-    var go: Result<GoReport> = .missing
-    var review: Result<ReviewReport> = .missing
-    var health: Result<HealthReport> = .missing
-}
-
-enum AgentReportStatus: Equatable {
-    case loaded, missing, error
-    var description: String {
-        switch self {
-        case .loaded: return "Loaded"
-        case .missing: return "Mac hasn't sent this yet"
-        case .error: return "Error fetching"
-        }
-    }
-}
-
-struct BriefReport {
-    let title: String?
-    let summary: String?
-}
-
-struct GoReport {
-    let explanation: String?
-    let confidence: Double?
-}
-
-struct ReviewReport {
-    let title: String?
-}
-
-struct HealthReport {
-    let title: String?
-    let driftAlarm: Bool?
-    let isStale: Bool
-}
+func signedPts(_ v: Double) -> String { "\(v >= 0 ? "+" : "")\(Fmt.num(v)) pts" }

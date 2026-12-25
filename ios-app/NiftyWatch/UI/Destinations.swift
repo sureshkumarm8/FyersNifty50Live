@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// The menu, grouped as on Android (ui/Destinations.kt). Each feature adds its case here and its view
-/// in `AppShell.screen(for:)`.
+/// The menu, grouped and ordered as on Android (ui/Destinations.kt). Each feature adds its case here and its
+/// view in `AppShell.screen(for:)`. Case order = drawer order within a group.
 enum Dest: String, CaseIterable, Identifiable {
-    case decision, replay, manual, journal, agent, paperTwin
+    case decision, agent, paperTwin, manual, journal
     case cockpit, stocks, options, history
-    case preMarket, aiLab, vision, paper
-    case webManual, autoTrade, nifty50Ops, webSettings
+    case preMarket, aiLab, vision, paper, replay
+    case autoTrade, nifty50Ops, webManual, webSettings
 
     var id: String { rawValue }
 
@@ -36,7 +36,7 @@ enum Dest: String, CaseIterable, Identifiable {
         case .webManual: return "Manual (web)"
         case .autoTrade: return "AutoTrade"
         case .nifty50Ops: return "Nifty50Ops"
-        case .webSettings: return "Settings"
+        case .webSettings: return "Web settings"
         }
     }
 
@@ -44,31 +44,58 @@ enum Dest: String, CaseIterable, Identifiable {
         switch self {
         case .decision: return "bolt.fill"
         case .replay: return "gobackward"
-        case .manual: return "rectangle.and.pencil.and.ellipsis"
-        case .journal: return "book.fill"
-        case .agent: return "sparkles"
-        case .paperTwin: return "doc.richtext"
-        case .cockpit: return "square.grid.2x2"
-        case .stocks: return "chart.line.uptrend.xyaxis"
-        case .options: return "rectangle.grid.1x2"
-        case .history: return "clock.fill"
-        case .preMarket: return "sunrise.fill"
-        case .aiLab: return "brain.head.profile"
+        case .manual, .journal, .webManual: return "square.and.pencil"
+        case .agent, .nifty50Ops: return "cpu"
+        case .paperTwin, .paper: return "flask.fill"
+        case .cockpit: return "square.grid.2x2.fill"
+        case .stocks: return "list.bullet"
+        case .options: return "chart.bar.fill"
+        case .history: return "clock.arrow.circlepath"
+        case .preMarket: return "sun.max.fill"
+        case .aiLab: return "sparkles"
         case .vision: return "eye.fill"
-        case .paper: return "newspaper"
-        case .webManual: return "rectangle.and.pencil.and.ellipsis"
-        case .autoTrade: return "bolt.automatic"
-        case .nifty50Ops: return "gear"
-        case .webSettings: return "slider.horizontal.3"
+        case .autoTrade: return "square.3.layers.3d"
+        case .webSettings: return "gearshape.fill"
         }
     }
 
     var group: Group {
         switch self {
-        case .decision, .replay, .manual, .journal, .agent, .paperTwin: return .trade
+        case .decision, .agent, .paperTwin, .manual, .journal: return .trade
         case .cockpit, .stocks, .options, .history: return .market
-        case .preMarket, .aiLab, .vision, .paper: return .research
-        case .webManual, .autoTrade, .nifty50Ops, .webSettings: return .system
+        case .preMarket, .aiLab, .vision, .paper, .replay: return .research
+        case .autoTrade, .nifty50Ops, .webManual, .webSettings: return .system
+        }
+    }
+
+    /// Journal is opened from Manual, not from the drawer (Android: "Journal form, opened from Manual").
+    var inMenu: Bool { self != .journal }
+
+    /// The web app's `view` for a web screen (`?embed=1&view=<webView>`); nil for native screens.
+    var webView: String? {
+        switch self {
+        case .cockpit: return "summary"
+        case .stocks: return "stocks"
+        case .options: return "options"
+        case .history: return "history"
+        case .preMarket: return "premarket"
+        case .aiLab: return "ai"
+        case .vision: return "vision"
+        case .paper: return "paper"
+        case .webManual: return "manual"
+        case .autoTrade: return "autotrade"
+        case .nifty50Ops: return "ops"
+        case .webSettings: return "settings"
+        default: return nil
+        }
+    }
+
+    /// Calls endpoints only the Mac's local server has (/api/ops, /api/journal, /api/kill, /api/vision…):
+    /// limited from the phone unless the Mac is reachable.
+    var needsMac: Bool {
+        switch self {
+        case .preMarket, .vision, .webManual, .autoTrade, .nifty50Ops: return true
+        default: return false
         }
     }
 }
