@@ -77,7 +77,7 @@ class SyncBridgeTest {
         assertTrue(p2["decision"] is JsonNull)
 
         val ticks = Json.parseToJsonElement(SyncBridge.ticksJson("2026-12-24", 12, "H4sI")).jsonObject
-        assertEquals("phone", ticks["device"]!!.jsonPrimitive.content)
+        assertEquals("iphone", ticks["device"]!!.jsonPrimitive.content)
         assertEquals("gzip-base64", ticks["encoding"]!!.jsonPrimitive.content)
         assertEquals(12, ticks["count"]!!.jsonPrimitive.int)
     }

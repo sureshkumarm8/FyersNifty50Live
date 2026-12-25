@@ -118,11 +118,14 @@ object SyncBridge {
     }
 
     /**
-     * Build the POST `?action=ticks` payload. Always sends `"device": "phone"` because
-     * `api/_opsRemote.js` currently accepts only `device === 'phone'` for ticks uploads.
+     * Build the POST `?action=ticks` payload for the iPhone (`"device": "iphone"`, protocol v1.2): stored
+     * apart from the Android phone's upload, so neither overwrites the other.
      */
-    fun ticksJson(day: String, count: Int, gzipBase64: String): String =
-        SyncWire.ticks(day, count, gzipBase64).toString()
+    fun ticksJson(day: String, count: Int, gzipBase64: String): String = buildJsonObject {
+        for ((k, v) in SyncWire.ticks(day, count, gzipBase64)) {
+            if (k == "device") put("device", "iphone") else put(k, v)
+        }
+    }.toString()
 
     /**
      * Apply one incoming event JSON string to [watcher] using [SyncWire.apply].

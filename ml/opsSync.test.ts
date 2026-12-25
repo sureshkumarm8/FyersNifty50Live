@@ -169,6 +169,12 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString('en-GB', { timeZone: 
   const ip = await vercel('POST', { action: 'presence' }, SECRET, { device: 'iphone', deviceId: 'ios-1', at: atV12, feed: { live: true, lastTickAt: atV12, ticks: 3 }, decision: null, app: 'ios 0.1' });
   const pres = await vercel('GET', { action: 'presence' }, SECRET);
   check('v1.2 iphone presence round trip', ip.status === 200 && pres.out?.iphone?.deviceId === 'ios-1');
+  const tkPhone = await vercel('POST', { action: 'ticks' }, SECRET, { day: '2026-12-28', device: 'phone', encoding: 'gzip-base64', count: 1, body: 'QQ==' });
+  const tkIphone = await vercel('POST', { action: 'ticks' }, SECRET, { day: '2026-12-28', device: 'iphone', encoding: 'gzip-base64', count: 2, body: 'Qg==' });
+  const gPhone = await vercel('GET', { action: 'ticks', day: '2026-12-28' }, SECRET);
+  const gIphone = await vercel('GET', { action: 'ticks', day: '2026-12-28', device: 'iphone' }, SECRET);
+  check('v1.2 ticks: phone and iphone stored apart', tkPhone.status === 200 && tkIphone.status === 200 && gPhone.out?.ticks?.body === 'QQ==' && gIphone.out?.ticks?.body === 'Qg==' && gIphone.out?.ticks?.device === 'iphone');
+  check('v1.2 ticks: unknown device rejected', (await vercel('POST', { action: 'ticks' }, SECRET, { day: '2026-12-28', device: 'ipad', encoding: 'gzip-base64', count: 1, body: 'QQ==' })).status === 400);
 
   // Ticks POST / GET
   const sampleJsonl = '{"t":1,"spot":25800,"oiLadder":null}\n{"t":2,"spot":25805,"oiLadder":null}\n';

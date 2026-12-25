@@ -248,19 +248,22 @@ export async function handleOpsRemote(req, res, redis) {
   if (action === 'ticks' && req.method === 'POST') {
     if (!isObj(body)) return res.status(400).json({ success: false, error: 'body object required' });
     if (!isDay(body.day)) return res.status(400).json({ success: false, error: 'valid day (YYYY-MM-DD) required' });
-    if (body.device !== 'phone') return res.status(400).json({ success: false, error: 'device must be phone' });
+    if (body.device !== 'phone' && body.device !== 'iphone') return res.status(400).json({ success: false, error: 'device must be phone or iphone' });
     if (body.encoding !== 'gzip-base64') return res.status(400).json({ success: false, error: 'encoding must be gzip-base64' });
     if (!isFinNum(body.count) || body.count < 0) return res.status(400).json({ success: false, error: 'count must be a non-negative finite number' });
     if (typeof body.body !== 'string') return res.status(400).json({ success: false, error: 'body string required' });
     if (byteLen(body.body) > MAX_TICKS_BYTES) return res.status(400).json({ success: false, error: 'ticks body exceeds 900 KB' });
-    const record = { day: body.day, device: 'phone', encoding: 'gzip-base64', count: body.count, body: body.body };
-    await redis.set(`ops:ticks:phone:${record.day}`, JSON.stringify(record), { ex: TICKS_TTL_SEC });
+    // v1.2: the Android phone and the iPhone upload separately (ops:ticks:<device>:<day>)
+    const record = { day: body.day, device: body.device, encoding: 'gzip-base64', count: body.count, body: body.body };
+    await redis.set(`ops:ticks:${record.device}:${record.day}`, JSON.stringify(record), { ex: TICKS_TTL_SEC });
     return res.status(200).json({ success: true });
   }
   if (action === 'ticks' && req.method === 'GET') {
     const day = String(req.query?.day || '');
     if (!isDay(day)) return res.status(400).json({ success: false, error: 'valid day (YYYY-MM-DD) required' });
-    const ticks = parse(await redis.get(`ops:ticks:phone:${day}`)) ?? null;
+    const device = String(req.query?.device || 'phone');
+    if (device !== 'phone' && device !== 'iphone') return res.status(400).json({ success: false, error: 'device must be phone or iphone' });
+    const ticks = parse(await redis.get(`ops:ticks:${device}:${day}`)) ?? null;
     return res.status(200).json({ success: true, ticks });
   }
 

@@ -172,11 +172,11 @@ export function createSync({
     }
   }
 
-  async function getTicks(day = istDateStr(now())) {
+  async function getTicks(day = istDateStr(now()), device = 'phone') {
     const c = cfg();
     if (!c.key) return null;
     try {
-      const j = await call(`ticks&day=${encodeURIComponent(day)}`, 'GET');
+      const j = await call(`ticks&day=${encodeURIComponent(day)}&device=${device === 'iphone' ? 'iphone' : 'phone'}`, 'GET');
       lastError = null;
       return j.ticks ?? null;
     } catch (err) {

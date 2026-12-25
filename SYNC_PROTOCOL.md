@@ -91,6 +91,8 @@ ignores JOURNAL_TRADE events from other devices (the Mac's trades reach it throu
 ### v1.2 — the autonomous agent (2026-12-25)
 - **Devices:** `device ∈ { 'mac', 'phone', 'iphone' }` for events and presence. `GET ?action=presence`
   also returns `iphone`. The Android app keeps `phone`.
+- **Ticks:** `POST ?action=ticks` accepts `device: 'phone' | 'iphone'` → `ops:ticks:<device>:<day>`;
+  `GET ?action=ticks&day=<day>&device=<phone|iphone>` (default `phone`). The Mac writes `ticks-<device>.jsonl`.
 - **`GO_SKIP` event:** the trader tapped **Skip** on today's GO. `data = { side, barAt, reason: string ≤ 200 | null }`
   (`barAt` = the GO's bar time, so it pairs with the GO event). The Mac writes `{event:'SKIP', side, barAt,
   reason, source}` once per `barAt` to `manual.jsonl`; a skip counts as discipline kept.

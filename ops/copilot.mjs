@@ -745,14 +745,17 @@ export function createCopilot({
         await Promise.resolve(sync.postReport('journal', 'application/json', JSON.stringify(trades), d)).catch(() => {});
       });
     }
-    if (m >= hhmm(15, 45) && !done.has('sync-phone-ticks')) {
-      const res = await Promise.resolve(sync.getTicks(d)).catch(() => null);
+    // each phone's own tick record (Android → ticks-phone.jsonl, iPhone → ticks-iphone.jsonl)
+    for (const device of ['phone', 'iphone']) {
+      const check = device === 'phone' ? 'sync-phone-ticks' : 'sync-iphone-ticks';
+      if (m < hhmm(15, 45) || done.has(check)) continue;
+      const res = await Promise.resolve(sync.getTicks(d, device)).catch(() => null);
       if (res && res.encoding === 'gzip-base64' && typeof res.body === 'string') {
         try {
           const jsonl = gunzipSync(Buffer.from(res.body, 'base64')).toString('utf8');
-          writeFile('ticks-phone.jsonl', jsonl, d);
-          done.add('sync-phone-ticks');
-          try { journal('copilot', { event: 'CHECK_DONE', check: 'sync-phone-ticks' }); } catch { /* ignore */ }
+          writeFile(`ticks-${device}.jsonl`, jsonl, d);
+          done.add(check);
+          try { journal('copilot', { event: 'CHECK_DONE', check }); } catch { /* ignore */ }
         } catch { /* retry on next tickClock if corrupt */ }
       }
     }
