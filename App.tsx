@@ -37,6 +37,7 @@ import ManualTrading from './components/manual/ManualTrading';
 import { LiveTick, mergeTicks } from './services/liveTicks';
 import { CopilotToasts } from './components/ops/CopilotPanel';
 import DecisionBanner from './components/ops/DecisionBanner';
+import { installEmbedWriteGuard, isEmbedded } from './services/embedMode';
 
 /**
  * EMBEDDED IN THE ANDROID APP (android-app/, 2026-12-25): the app's navigation drawer opens
@@ -46,7 +47,9 @@ import DecisionBanner from './components/ops/DecisionBanner';
  */
 const VIEW_MODES: ViewMode[] = ['summary', 'stocks', 'options', 'history', 'settings', 'ai', 'premarket', 'autotrade', 'patterns', 'vision', 'paper', 'opening-pilot', 'ops', 'manual'];
 const URL_PARAMS = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
-const EMBEDDED = URL_PARAMS.get('embed') === '1';
+const EMBEDDED = isEmbedded();
+// embedded = viewer: never write Redis / co-pilot / journal from the phone (services/embedMode.ts)
+installEmbedWriteGuard();
 const URL_VIEW = VIEW_MODES.find(v => v === URL_PARAMS.get('view')) ?? null;
 import { apiCallTracker, APIStats, callAI } from './services/aiProvider';
 import { istMinutesOf } from './services/sniperEngine';
