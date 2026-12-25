@@ -47,6 +47,16 @@ class SyncWireContractTest {
                 add(SyncWire.event("TRADE_OPEN", SyncWire.tradeOpen(Side.SHORT, 25390.6, 25405.0, 25360.6, ist("09:58:30")), ist("09:58:31"), dev, rnd))
                 add(SyncWire.event("TRADE_OPEN", SyncWire.tradeOpen(Side.LONG, null, null, null, ist("11:00:00")), ist("11:00:01"), dev, rnd))
                 add(SyncWire.event("TRADE_CLOSE", SyncWire.tradeClose(ist("11:00:00"), ist("11:20:00")), ist("11:20:01"), dev, rnd))
+                // v1.1: a journal trade built exactly as the phone's journal screen does (engine + SyncWire)
+                run {
+                    val E = com.nifty50ops.watch.engine.manual.ManualEngine
+                    val trip = E.pairRoundTrips(E.parseExecutedOrders("09:46:58 SELL NIFTY 1st w DEC 25750 PE NFO MIS 65 / 65 226.90 COMPLETE\n09:38:10 BUY NIFTY 1st w DEC 25750 PE NFO MIS 65 / 65 213.30 COMPLETE")).first()
+                    val ex = com.nifty50ops.watch.engine.manual.Excursion(25772.0, 25735.0, 41.5, -3.2, 18)
+                    val rules = E.scoreRules(trip, 1, 25800.0, 25772.0, true)
+                    val feel = com.nifty50ops.watch.engine.manual.Feelings(2, 3, 2, "calm")
+                    val row = E.journalRow("2026-12-24", 1, trip, ex, com.nifty50ops.watch.engine.manual.JournalOpts(81.23, "Fade the ceiling", 25800.0, "PLAN", E.rulesText(rules), "give the stop a number", feel))
+                    add(SyncWire.event("JOURNAL_TRADE", SyncWire.journalTrade(trip, ex, 81.23, 25800.0, feel, "FADE", "Fade the ceiling", true, "PLAN", null, rules, "give the stop a number", row), ist("11:30:00"), dev, rnd))
+                }
             })
             put("presence", buildJsonArray {
                 add(SyncWire.presence(dev, at, SyncWire.feed(true, at - 4_000, 120), SyncWire.decision("WAITING", "No GO yet · nothing to do")))

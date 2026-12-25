@@ -47,7 +47,7 @@ interface Event {
   at: number;          // epoch ms (sender's exchange-synced clock)
   device: Device;
   deviceId: string;    // stable per install (phone: random UUID saved once; mac: 'mac-' + hostname)
-  type: 'GO' | 'TRADE_OPEN' | 'TRADE_CLOSE';
+  type: 'GO' | 'TRADE_OPEN' | 'TRADE_CLOSE' | 'JOURNAL_TRADE'; // JOURNAL_TRADE: v1.1
   data: GoData | TradeOpenData | TradeCloseData;
 }
 interface GoData { side: 'LONG'|'SHORT'; wall: number; entry: number; stop: number; target: number; barAt: number }
@@ -75,6 +75,18 @@ with `name ∈ { 'premarket', 'eod', 'journal' }`, `body` ≤ 200 KB → `SET op
 (`body` = base64 of gzip of the JSONL, same fields as `~/TradingJournal/<day>/ticks.jsonl`:
 `{t, spot, oiLadder, open?, adv?, dec?}` one per line), `body` ≤ 900 KB → `SET ops:ticks:phone:<day> <json> EX 7 days`.
 `GET ?action=ticks&day=<day>` → `{ success, ticks: {day, device, encoding, count, body} | null }`.
+
+### v1.1 — `JOURNAL_TRADE` (2026-12-25)
+A journal trade saved on the phone (Kite executed lines + the review form). `data` has the fields of
+the Mac's own `manual.jsonl` TRADE row: `instrument, strike, optionType, view (LONG|SHORT|null),
+product, qty, entryTime, exitTime (HH:MM:SS), entryPrice, exitPrice, gross, heldSec, excursion
+{spotIn, spotOut, mfe, mae, samples}, charges, stop, feelings {before, worst, after (1–5|null), words},
+setupType, setup, confirmed, exitDriver, exitNote, rules [{rule, ok, note}], lesson, row` (row = the
+scalping-journal markdown line, ≤ 2000 chars). The server validates and keeps only these keys; the
+event body stays ≤ 4 KB.
+The Mac writes it once (per entry time) as `{event:'TRADE', ...data, source:'phone'}` in
+`manual.jsonl`, so its trade history (`manualRecord`) and the `journal` report include it. The phone
+ignores JOURNAL_TRADE events from other devices (the Mac's trades reach it through the report).
 
 ## Merge rules (identical on both devices)
 Apply events in `seq` order; ignore events whose `deviceId` is your own; ignore an `id` already applied

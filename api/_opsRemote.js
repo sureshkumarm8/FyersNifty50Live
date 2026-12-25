@@ -37,7 +37,36 @@ const MAX_REPORT_BYTES = 200 * 1024;
 const MAX_TICKS_BYTES = 900 * 1024;
 
 const DEVICES = new Set(['mac', 'phone']);
-const EVENT_TYPES = new Set(['GO', 'TRADE_OPEN', 'TRADE_CLOSE']);
+const EVENT_TYPES = new Set(['GO', 'TRADE_OPEN', 'TRADE_CLOSE', 'JOURNAL_TRADE']);
+const HMS = /^\d{2}:\d{2}:\d{2}$/;
+const isStrMax = (v, max) => typeof v === 'string' && v.length <= max;
+const strOrNull = (v, max) => v === null || v === undefined || isStrMax(v, max);
+const intIn = (v, lo, hi) => v === null || v === undefined || (Number.isInteger(v) && v >= lo && v <= hi);
+/** v1.1 JOURNAL_TRADE: the phone's journal trade, in the fields of the Mac's own manual.jsonl TRADE row. */
+function journalTradeData(d) {
+  if (!HMS.test(d.entryTime ?? '') || !HMS.test(d.exitTime ?? '')) return { error: 'JOURNAL_TRADE entryTime/exitTime must be HH:MM:SS' };
+  if (!(d.view === null || SIDES.has(d.view))) return { error: 'JOURNAL_TRADE view must be LONG, SHORT or null' };
+  for (const k of ['entryPrice', 'exitPrice', 'gross']) if (!isFinNum(d[k])) return { error: `JOURNAL_TRADE ${k} must be a finite number` };
+  for (const k of ['strike', 'charges', 'stop']) if (!isNumOrNull(d[k] ?? null)) return { error: `JOURNAL_TRADE ${k} must be a finite number or null` };
+  if (!Number.isInteger(d.qty) || d.qty <= 0) return { error: 'JOURNAL_TRADE qty must be a positive integer' };
+  if (!isStrMax(d.instrument, 80) || !isStrMax(d.product, 10) || !strOrNull(d.optionType, 2)) return { error: 'JOURNAL_TRADE instrument/product/optionType invalid' };
+  if (!isStrMax(d.row ?? '', 2000)) return { error: 'JOURNAL_TRADE row must be a string ≤ 2000 chars' };
+  for (const k of ['setupType', 'setup', 'exitDriver', 'exitNote', 'lesson']) if (!strOrNull(d[k], 400)) return { error: `JOURNAL_TRADE ${k} must be a string ≤ 400 chars or null` };
+  const ex = isObj(d.excursion) ? d.excursion : {};
+  const fe = isObj(d.feelings) ? d.feelings : {};
+  if (![fe.before, fe.worst, fe.after].every(v => intIn(v, 1, 5))) return { error: 'JOURNAL_TRADE feelings must be 1–5 or null' };
+  const rules = Array.isArray(d.rules) ? d.rules.slice(0, 8).filter(r => isObj(r) && isStrMax(r.rule, 40)).map(r => ({ rule: r.rule, ok: r.ok === true ? true : r.ok === false ? false : null, note: isStrMax(r.note, 80) ? r.note : '' })) : [];
+  const n = v => (isFinNum(v) ? v : null);
+  return { data: {
+    instrument: d.instrument, strike: n(d.strike), optionType: d.optionType ?? null, view: d.view, product: d.product, qty: d.qty,
+    entryTime: d.entryTime, exitTime: d.exitTime, entryPrice: d.entryPrice, exitPrice: d.exitPrice, gross: d.gross, heldSec: Number.isInteger(d.heldSec) ? d.heldSec : null,
+    excursion: { spotIn: n(ex.spotIn), spotOut: n(ex.spotOut), mfe: n(ex.mfe), mae: n(ex.mae), samples: Number.isInteger(ex.samples) ? ex.samples : 0 },
+    charges: n(d.charges), stop: n(d.stop),
+    feelings: { before: fe.before ?? null, worst: fe.worst ?? null, after: fe.after ?? null, words: isStrMax(fe.words, 200) ? fe.words : '' },
+    setupType: d.setupType ?? null, setup: d.setup ?? null, confirmed: d.confirmed === true ? true : d.confirmed === false ? false : null,
+    exitDriver: d.exitDriver ?? null, exitNote: d.exitNote ?? null, rules, lesson: d.lesson ?? null, row: d.row ?? ''
+  } };
+}
 const SIDES = new Set(['LONG', 'SHORT']);
 const REPORT_NAMES = new Set(['premarket', 'eod', 'journal']);
 const REPORT_CONTENT_TYPES = new Set(['text/markdown', 'application/json']);
@@ -84,6 +113,10 @@ function validateEvent(body, rawBody) {
       return { error: 'TRADE_OPEN entry/stop/target must be finite number or null, loggedAt finite number' };
     }
     data = { side: d.side, entry: d.entry, stop: d.stop, target: d.target, loggedAt: d.loggedAt };
+  } else if (ev.type === 'JOURNAL_TRADE') {
+    const j = journalTradeData(d);
+    if (j.error) return { error: j.error };
+    data = j.data;
   } else {
     if (!isFinNum(d.loggedAt) || !isFinNum(d.closedAt)) {
       return { error: 'TRADE_CLOSE loggedAt and closedAt must be finite numbers' };

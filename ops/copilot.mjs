@@ -366,6 +366,16 @@ export function createCopilot({
           } catch { /* ignore */ }
         }
         refreshWatched();
+      } else if (ev.type === 'JOURNAL_TRADE') {
+        // v1.1: a journal trade saved on the phone becomes a TRADE row in the journal of record
+        // (the same fields the Mac's Manual tab writes), once per entry time
+        const td = ev.data;
+        if (!td || typeof td.entryTime !== 'string') continue;
+        let rows = [];
+        try { rows = read('manual', { date: day, limit: 0 }); } catch { /* ignore */ }
+        if (!rows.some(r => r.event === 'TRADE' && r.entryTime === td.entryTime && r.source === 'phone')) {
+          try { journal('manual', { event: 'TRADE', ...td, source: 'phone' }); } catch { /* ignore */ }
+        }
       } else if (ev.type === 'TRADE_CLOSE') {
         const td = ev.data;
         if (!td || !Number.isFinite(td.loggedAt) || !Number.isFinite(td.closedAt)) continue;

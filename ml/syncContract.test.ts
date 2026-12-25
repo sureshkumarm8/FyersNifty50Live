@@ -79,6 +79,12 @@ async function call(redis: any, method: string, query: Record<string, string>, b
     const tickets = rows.manual.filter(r => r.event === 'TICKET' && r.source === 'phone');
     check('Mac journals both phone trades as TICKET rows (source phone)', tickets.length === 2 && tickets[0].loggedAt === ist('09:58:30') && tickets[1].entry === null);
     check('Mac journals the phone close as TICKET_CLOSED', rows.manual.some(r => r.event === 'TICKET_CLOSED' && r.ticketAt === ist('11:00:00')));
+    const jt = rows.manual.find(r => r.event === 'TRADE' && r.source === 'phone');
+    check('Mac writes the phone journal trade as a TRADE row (v1.1)', !!jt && jt.entryTime === '09:38:10' && jt.view === 'SHORT' && jt.gross === 884.0 && jt.charges === 81.23 && jt.excursion?.mfe === 41.5 && jt.feelings?.worst === 3 && jt.rules?.length === 4 && /^\| 2026-12-24 \| 1 \|/.test(jt.row), JSON.stringify(jt && { entryTime: jt.entryTime, view: jt.view, gross: jt.gross }));
+    cp.applyRemote(got.out.events); // re-delivery
+    check('journal trade written once (idempotent)', rows.manual.filter(r => r.event === 'TRADE' && r.source === 'phone').length === 1);
+    const bad = await call(redis, 'POST', { action: 'event' }, { event: { ...a.events.find((e: any) => e.type === 'JOURNAL_TRADE'), data: { ...a.events.find((e: any) => e.type === 'JOURNAL_TRADE').data, entryTime: '9:38' } } });
+    check('handler rejects a malformed journal trade', bad.status === 400, bad.out?.error);
     check('Mac watches the latest phone trade as closed', cp.status().watched?.status === 'CLOSED' && cp.status().watched?.loggedAt === ist('11:00:00'), JSON.stringify(cp.status().watched));
   }
 
