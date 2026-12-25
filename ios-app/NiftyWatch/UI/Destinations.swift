@@ -3,7 +3,7 @@ import SwiftUI
 /// The menu, grouped and ordered as on Android (ui/Destinations.kt). Each feature adds its case here and its
 /// view in `AppShell.screen(for:)`. Case order = drawer order within a group.
 enum Dest: String, CaseIterable, Identifiable {
-    case decision, agent, today, ready, manual, paperTwin, journal
+    case decision, agent, trades, today, ready, manual, paperTwin, journal
     case cockpit, stocks, options, history
     case fromTheMac, preMarket, aiLab, vision, paper, replay
     case paytmLogin, settings, autoTrade, nifty50Ops, webManual, webSettings
@@ -29,6 +29,7 @@ enum Dest: String, CaseIterable, Identifiable {
         case .manual: return "Manual"
         case .journal: return "Journal"
         case .agent: return "Agent"
+        case .trades: return "Trades"
         case .paperTwin: return "Paper twin"
         case .cockpit: return "Cockpit"
         case .stocks: return "Stocks"
@@ -56,6 +57,7 @@ enum Dest: String, CaseIterable, Identifiable {
         case .settings: return "gearshape.fill"
         case .manual, .journal, .webManual: return "square.and.pencil"
         case .agent, .nifty50Ops: return "cpu"
+        case .trades: return "list.bullet.rectangle"
         case .paperTwin, .paper: return "flask.fill"
         case .cockpit: return "square.grid.2x2.fill"
         case .stocks: return "list.bullet"
@@ -71,7 +73,7 @@ enum Dest: String, CaseIterable, Identifiable {
 
     var group: Group {
         switch self {
-        case .decision, .agent, .today, .ready, .manual, .paperTwin, .journal: return .trade
+        case .decision, .agent, .trades, .today, .ready, .manual, .paperTwin, .journal: return .trade
         case .cockpit, .stocks, .options, .history: return .market
         case .fromTheMac, .preMarket, .aiLab, .vision, .paper, .replay: return .research
         case .paytmLogin, .settings, .autoTrade, .nifty50Ops, .webManual, .webSettings: return .system

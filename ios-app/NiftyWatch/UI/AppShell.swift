@@ -7,6 +7,8 @@ struct AppShell: View {
     @ObservedObject private var alerts = AlertRouter.shared
     @SceneStorage("dest") private var destId = Dest.decision.rawValue
     @State private var menuOpen = false
+    @State private var journalDay: String?
+    @State private var journalStop: Double?
 
     private var dest: Dest { Dest(rawValue: destId) ?? .decision }
 
@@ -41,7 +43,11 @@ struct AppShell: View {
             if menuOpen {
                 Color.black.opacity(0.45).ignoresSafeArea()
                     .onTapGesture { withAnimation(.snappy) { menuOpen = false } }
-                SideMenu(selected: dest) { d in destId = d.rawValue; withAnimation(.snappy) { menuOpen = false } }
+                SideMenu(selected: dest) { d in
+                    if d != .journal { journalDay = nil; journalStop = nil }
+                    destId = d.rawValue
+                    withAnimation(.snappy) { menuOpen = false }
+                }
                     .transition(.move(edge: .leading))
             }
         }
@@ -51,16 +57,24 @@ struct AppShell: View {
     @ViewBuilder
     private func screen(for d: Dest) -> some View {
         switch d {
-        case .decision: DecisionView(openReplay: { destId = Dest.replay.rawValue })
+        case .decision: DecisionView(openReplay: { destId = Dest.replay.rawValue }, openTrades: { destId = Dest.trades.rawValue })
         case .today: TodayView()
         case .ready: WatchSetupView(openLogin: { destId = Dest.paytmLogin.rawValue }, openSettings: { destId = Dest.settings.rawValue })
         case .fromTheMac: FromTheMacView()
         case .replay: ReplayView(openDecision: { destId = Dest.decision.rawValue })
         case .paytmLogin: PaytmLoginView(onDone: { destId = Dest.ready.rawValue })
         case .settings: AppSettingsView(openLogin: { destId = Dest.paytmLogin.rawValue })
-        case .manual: ManualView(openJournal: { destId = Dest.journal.rawValue })
-        case .journal: JournalView()
+        case .manual: ManualView(openJournal: { journalDay = nil; journalStop = nil; destId = Dest.journal.rawValue })
+        case .journal: JournalView(overrideDay: journalDay, overrideStop: journalStop)
         case .agent: AgentView(openPaperTwin: { destId = Dest.paperTwin.rawValue }, openWatchSetup: { destId = Dest.ready.rawValue })
+        case .trades: TradesView(
+            onCloseTrade: { model.closeTrade() },
+            onJournalTrade: { day, stop in
+                journalDay = day
+                journalStop = stop
+                destId = Dest.journal.rawValue
+            }
+        )
         case .paperTwin: PaperTwinView()
         case .cockpit, .stocks, .options, .history, .preMarket, .aiLab, .vision, .paper, .webManual, .autoTrade, .nifty50Ops, .webSettings:
             WebScreen(dest: d)
