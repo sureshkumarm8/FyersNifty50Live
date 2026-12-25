@@ -10,10 +10,12 @@ import android.os.PowerManager
 import com.nifty50ops.watch.data.Clock
 import com.nifty50ops.watch.data.LiveFeed
 import com.nifty50ops.watch.data.Paytm
+import com.nifty50ops.watch.data.Sync
 import com.nifty50ops.watch.data.WatchRepository
 import com.nifty50ops.watch.engine.fmtIn
 import com.nifty50ops.watch.engine.isTradingDay
 import com.nifty50ops.watch.engine.istClock
+import com.nifty50ops.watch.engine.istDate
 import com.nifty50ops.watch.engine.istMinutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +63,7 @@ class WatchService : Service() {
         if (loop == null) {
             running = true
             Paytm.load(this)
+            Sync.init(this)
             WatchRepository.alertSink = { a, d, replay -> Notifier.alert(this, a, d, replay) }
             WatchRepository.liveStart(this)
             loop = scope.launch { run() }
@@ -92,6 +95,11 @@ class WatchService : Service() {
             val m = istMinutes(now)
             val marketDay = isTradingDay(now)
             if (!marketDay || m > 15 * 60 + 36) {
+                // before stopping, upload today's ticks once per trading day between 15:36 and 15:40
+                if (marketDay && m in (15 * 60 + 36)..(15 * 60 + 40)) {
+                    // a few tries: this is the only upload of the day before the service stops
+                    for (attempt in 1..3) { if (Sync.uploadTicks(this, istDate(now))) break; delay(5_000) }
+                }
                 holdWake(false)
                 WatchRepository.liveClock("Market closed")
                 Notifier.updateOngoing(this, WatchRepository.ui.value.decision, "Market closed · the watcher stops")
@@ -112,6 +120,9 @@ class WatchService : Service() {
                 }
             }
             WatchRepository.liveClock(status())
+            // sync step: post presence, poll events, etc.
+            // its own coroutine: sync (network, 8 s timeouts) must never hold up the next 30 s reading
+            scope.launch { WatchRepository.syncStep(this@WatchService) }
             delay(60) // let the engine thread publish
             Notifier.updateOngoing(this, WatchRepository.ui.value.decision, status())
             // next :00/:30 + 2 s on the exchange clock (before 09:00: check every 30 s)

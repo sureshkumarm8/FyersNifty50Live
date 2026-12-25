@@ -74,6 +74,7 @@ fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, modifier: Modifier = Modifier
             if (d.state == DayState.GO || d.state == DayState.IN_TRADE || (d.state == DayState.MISSED && d.go != null)) LevelsGrid(d, ui.now)
             ActionRow(d, onEntered)
         }
+        PeerChip(ui.peer)
         MarketCard(ui)
     }
 }
@@ -307,4 +308,23 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
             .clickableNoRipple(onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     )
+}
+
+/**
+ * The Mac's presence (device sync): live / offline since HH:MM IST / not seen today.
+ * Hidden when sync is not configured on this phone.
+ */
+@Composable
+fun PeerChip(peer: com.nifty50ops.watch.data.PeerStatus?, modifier: Modifier = Modifier) {
+    if (peer == null || !peer.configured) return
+    val (text, color) = when {
+        peer.live -> "Mac live ✅ · in sync" to Ink.go
+        peer.offlineSinceIst != null -> "Mac offline since ${peer.offlineSinceIst} · this phone watches alone" to Ink.warn
+        else -> "Mac not seen today · this phone watches alone" to Ink.muted
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+    }
 }
