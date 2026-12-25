@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         Prefs.load(this)
         Paytm.load(this)
+        WatchRepository.attach(this)
         Sync.init(this)
         Notifier.channels(this)
         // replays ring the real alarm too (labelled [REPLAY]) so the 3-minute drill can be practised;
