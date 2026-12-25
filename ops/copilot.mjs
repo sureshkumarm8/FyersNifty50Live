@@ -171,12 +171,21 @@ export function createCopilot({
       }
       lastQuoteAt = ticks.length ? ticks[ticks.length - 1].t : 0;
       for (const b of toMinuteBars(ticks).slice(0, -1)) completeBar(b, true);
-      const shadowRows = read('copilot', { date: d, limit: 0 }).filter(r => r.event === 'SHADOW_ENTRY' || r.event === 'SHADOW_EXIT');
-      const entry = shadowRows.find(r => r.event === 'SHADOW_ENTRY');
-      const exit = shadowRows.find(r => r.event === 'SHADOW_EXIT');
+      const copilotRows = read('copilot', { date: d, limit: 0 });
+      // A GO adopted from the phone is not in our own ticks: restore it from the journal when it is
+      // earlier than (or instead of) the one the replay found (SYNC_PROTOCOL.md rule 1).
+      const remoteGo = copilotRows.filter(r => r.event === 'FIRST_GO' && r.source === 'remote' && Number.isFinite(r.go?.barAt))
+        .reduce((best, r) => (!best || r.go.barAt < best.barAt ? r.go : best), null);
+      if (remoteGo && (!firstGo || remoteGo.barAt < firstGo.barAt)) firstGo = { ...remoteGo, outcome: null };
+      // The shadow belongs to today's GO: take the entry/exit for that GO's bar (an adopted GO
+      // replaces the local shadow, and both entries are in the journal).
+      const shadowRows = copilotRows.filter(r => r.event === 'SHADOW_ENTRY' || r.event === 'SHADOW_EXIT');
+      const forGo = r => !firstGo || r.shadow?.entryT === firstGo.barAt;
+      const entry = [...shadowRows].reverse().find(r => r.event === 'SHADOW_ENTRY' && forGo(r));
+      const exit = [...shadowRows].reverse().find(r => r.event === 'SHADOW_EXIT' && forGo(r));
       if (entry) shadow = { ...entry.shadow, ...(exit ? exit.shadow : {}) };
       syncOutcome();
-      for (const r of read('copilot', { date: d, limit: 0 })) if (r.event === 'CHECK_DONE') done.add(r.check);
+      for (const r of copilotRows) if (r.event === 'CHECK_DONE') done.add(r.check);
     } catch { /* no journal yet */ }
   }
 

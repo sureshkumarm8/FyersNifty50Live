@@ -404,6 +404,29 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString('en-GB', { timeZone: 
     check('copilot: local TRADE close posts TRADE_CLOSE exactly once', closes.length === 1 && closes[0].data.loggedAt === ist('2026-11-27', '09:32:00'), JSON.stringify(closes));
   }
 
+  // c-restart (reviewer): an adopted remote GO and its shadow survive a server restart
+  {
+    const rows: Record<string, any[]> = { manual: [], copilot: [], ticks: [], premarket: [] };
+    let clock = ticks[0].t;
+    const mk = () => createCopilot({
+      sync: makeStubSync(), push: (() => {}) as any, now: () => clock,
+      journal: ((stream: string, payload: any) => { (rows[stream] ||= []).push({ timestamp: clock, ...payload }); return {}; }) as any,
+      read: ((stream: string) => rows[stream] ?? []) as any,
+      writeFile: (() => '') as any
+    });
+    const cp1 = mk();
+    for (const t of ticks) { clock = t.t + 3_000; cp1.onState({ market: { spot: t.spot, quoteAt: t.t, oiLadder: t.oiLadder, quoteAgeSec: 5 } }); }
+    const localBar = cp1.status().decision.go!.barAt;
+    const earlier = localBar - 5 * 60_000;
+    cp1.applyRemote([{ id: 'rem-restart', v: 1, day: '2026-11-27', at: earlier + 60_000, device: 'phone', deviceId: 'phone-1',
+      type: 'GO', data: { side: 'SHORT', wall: 25880, entry: 25870, stop: 25885, target: 25840, barAt: earlier } }]);
+    const cp2 = mk(); // same journal, fresh process
+    cp2.inbox('restart', 'probe'); // first call on a new instance rebuilds the day from the journal
+    const g2 = cp2.status().decision.go;
+    check('restart: adopted remote GO restored from the journal', g2?.barAt === earlier && g2?.side === 'SHORT', JSON.stringify(g2 && { barAt: g2.barAt, side: g2.side }));
+    check('restart: shadow restored for the adopted GO (not the replaced local one)', cp2.status().shadow?.entryT === earlier, JSON.stringify(cp2.status().shadow?.entryT));
+  }
+
   if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }
   console.log('\nall device-sync checks passed');
 })();
