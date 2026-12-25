@@ -46,6 +46,7 @@
  * Pure module: no React, no I/O, no clock (now is passed in).
  */
 import { parseOiLadder } from './oiWalls';
+import { PM_TREND_FROM_MIN, GO_FROM_MIN, GO_UNTIL_MIN, GO_VALID_MS, inGoWindow, TIME_EXIT_MS } from './dayDecision';
 import type { ContextResult, Lean } from './entryContext';
 import { DEFAULT_SETUP_PARAMS, plan as setupPlan, type SetupEvent, type SetupParams, type SetupPlan, type SetupState, type Side, type Stage, type WallsAt } from './wallSetup';
 
@@ -102,15 +103,9 @@ export interface SideInput {
   params?: SetupParams;
 }
 
-/** From this IST minute (11:30) the 5-min trend must step with the trade, not just not against it. */
-export const PM_TREND_FROM_MIN = 11 * 60 + 30;
-/** Confirmations count only when their bar starts inside this IST window (inclusive). */
-export const GO_FROM_MIN = 9 * 60 + 20;
-export const GO_UNTIL_MIN = 14 * 60 + 45;
-/** True when a bar starting at t is inside the tested window. */
-export const inGoWindow = (t: number) => { const m = istMinutes(t); return m >= GO_FROM_MIN && m <= GO_UNTIL_MIN; };
-/** Exit a confirmed trade this long after the confirming bar if neither target nor stop is hit. */
-export const TIME_EXIT_MS = 60 * 60_000;
+// Window, PM trend switch and time exit live in services/dayDecision.ts (shared with the
+// server-side co-pilot and the phone) so the Manual tab and Today's Decision never drift apart.
+export { PM_TREND_FROM_MIN, GO_FROM_MIN, GO_UNTIL_MIN, inGoWindow, TIME_EXIT_MS };
 const istMinutes = (t: number) => { const [h, m] = new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }).split(':').map(Number); return h * 60 + m; };
 
 /** The three day-alignment checks for one side (see the header). Pure. */
@@ -136,7 +131,7 @@ export function dayAlignment(side: Side, now: number, spot: number | null, day: 
 }
 
 /** A confirmation is actionable for this long after its bar closed. */
-export const FRESH_CONFIRM_MS = 3 * 60_000;
+export const FRESH_CONFIRM_MS = GO_VALID_MS;
 /** A wall that failed this recently on this side is not trusted again. */
 export const RECENT_FAIL_MS = 15 * 60_000;
 

@@ -37,6 +37,15 @@ fi
 node server.js &
 SERVER_PID=$!
 
+# Keep the Mac awake while the server runs: idle sleep froze the feed before (a stall
+# costs ~2x its length), and a sleeping Mac sends no GO alert to the phone.
+# -i no idle sleep, -m no disk sleep, -s no system sleep on AC power. Closing the lid
+# still sleeps the Mac (unless an external display is attached). Ends with the server.
+if command -v caffeinate >/dev/null 2>&1; then
+  caffeinate -ims -w $SERVER_PID &
+  echo "☕ Mac kept awake while the server runs (keep the lid open, charger in)"
+fi
+
 # Start Vite dev server in the foreground
 npx vite
 

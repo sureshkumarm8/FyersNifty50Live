@@ -7,7 +7,9 @@
  *   POST /api/ops/agent-note  { title, message } — the app reports what it did on its own (autopilot)
  *   GET  /api/ops/manual-record  the trader's own trades (scalping-journal.md + Manual tab saves)
  *   GET  /api/ops/ticks    today's ticks {t, spot, oiLadder} (?since=ms), every reading for the Manual tab
- *   GET  /api/ops/copilot  live co-pilot: walls, setup stages, in-app alerts, PAPER shadow, watched trade
+ *   GET  /api/ops/copilot  live co-pilot: walls, setup stages, in-app alerts, PAPER shadow, watched trade, Today's Decision
+ *   GET  /api/ops/remote   phone link status (publishing to Vercel, phones subscribed, last error)
+ *   POST /api/ops/remote-test  send a test notification to every subscribed phone
  *   GET  /api/ops/health   deterministic health checks, no LLM
  *   GET  /api/ops/events   timeline: daemon runs, notifications, alerts, answers (?since=ms)
  *   GET  /api/ops/runs     daemon job runs only
@@ -23,7 +25,8 @@ import { createRuntime } from './runtime.mjs';
 import { saveProviderChoice, SERVER_PROVIDERS } from './config.mjs';
 import { stateStore } from './stateStore.mjs';
 import { TOOL_BY_NAME } from './tools.mjs';
-import { copilot } from './copilot.mjs';
+import { copilot, setCopilotPush } from './copilot.mjs';
+import { remote } from './remote.mjs';
 import { manualRecord } from './manualRecord.mjs';
 import { readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -80,6 +83,14 @@ async function guardedChartPull() {
 
 // Co-pilot clock: once-a-day checks (morning, feed, zone, EOD) every 30 s. Started on the
 // first ops request, which the app tab makes within 5 s of opening.
+// Phone link: every co-pilot push goes to the phones, then the fresh decision is published.
+setCopilotPush((kind, title, body, opts) => {
+  remote.push(kind, title, body, opts)
+    .catch(err => console.warn('[Ops] push:', err.message))
+    .finally(() => remote.publish(copilot.decision(), { force: true }));
+});
+const publishDecision = () => { try { remote.publish(copilot.decision()); } catch (err) { console.warn('[Ops] publish:', err.message); } };
+
 let copilotClock = null;
 function startCopilotClock() {
   if (copilotClock) return;
@@ -89,7 +100,8 @@ function startCopilotClock() {
     preflight: () => runPreflight(),
     chartsToday: () => chartFilesToday(),
     repullCharts: () => guardedChartPull()
-  }).catch(err => console.warn('[Ops] co-pilot clock:', err.message));
+  }).catch(err => console.warn('[Ops] co-pilot clock:', err.message)).finally(publishDecision);
+  // the clock keeps publishing when the app tab dies, so the phone sees NO_DATA, not a frozen WAITING
   copilotClock = setInterval(run, 30_000);
   copilotClock.unref?.();
   setTimeout(run, 2_000).unref?.();
@@ -110,6 +122,7 @@ export async function handleOpsRoute(req, res, reqUrl, { port }) {
       if (!error) {
         startCopilotClock();
         try { copilot.onState(snapshot); } catch (err) { console.warn('[Ops] co-pilot:', err.message); }
+        publishDecision();
       }
       return error ? json(res, 400, { success: false, error }) : json(res, 200, { success: true });
     }
@@ -135,6 +148,16 @@ export async function handleOpsRoute(req, res, reqUrl, { port }) {
 
     if (path === '/api/ops/copilot' && req.method === 'GET') {
       return json(res, 200, copilot.status());
+    }
+
+    if (path === '/api/ops/remote' && req.method === 'GET') {
+      if (reqUrl.searchParams.get('fresh')) { try { await remote.subscriptions(true); } catch { /* status shows the error */ } }
+      return json(res, 200, remote.status());
+    }
+
+    if (path === '/api/ops/remote-test' && req.method === 'POST') {
+      const r = await remote.push('test', 'Test alert ✅', 'Phone alerts work. A GO alert will look like this.', { ttlSec: 300 });
+      return json(res, 200, { success: true, ...r, status: remote.status() });
     }
 
     if (path === '/api/ops/state' && req.method === 'GET') {

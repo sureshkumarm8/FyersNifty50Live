@@ -36,6 +36,7 @@ import { getMarketTimeInfo, formatDelay } from './utils/marketTime';
 import ManualTrading from './components/manual/ManualTrading';
 import { LiveTick, mergeTicks } from './services/liveTicks';
 import { CopilotToasts } from './components/ops/CopilotPanel';
+import DecisionBanner from './components/ops/DecisionBanner';
 import { apiCallTracker, APIStats, callAI } from './services/aiProvider';
 import { istMinutesOf } from './services/sniperEngine';
 import { dayStrength, isUsableBaseline, shouldAnchorSymbol } from './services/marketStrength';
@@ -2079,6 +2080,7 @@ const App: React.FC = () => {
       
       {/* --- Top Navigation Bar --- */}
       <CopilotToasts />
+      <DecisionBanner />
       <header className="flex-none p-4 pb-2 z-20">
         <div className="glass-header rounded-2xl p-3 flex flex-col md:flex-row items-center justify-between gap-4 shadow-lg border border-white/5">
            

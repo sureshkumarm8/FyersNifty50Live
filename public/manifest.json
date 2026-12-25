@@ -1,7 +1,9 @@
 {
+  "id": "/",
   "name": "Nifty50 Live Terminal",
   "short_name": "Nifty50Ops",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#020617",
   "theme_color": "#0f172a",

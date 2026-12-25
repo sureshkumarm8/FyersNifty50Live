@@ -18,7 +18,9 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString('en-GB', { timeZone: 
 const rows: Record<string, any[]> = { manual: [], copilot: [], ticks: [], premarket: [] };
 const files: Record<string, string> = {};
 let clock = ticks[0].t;
+const pushes: { kind: string; title: string; at: number }[] = [];
 const cp = createCopilot({
+  push: ((kind: string, title: string) => { pushes.push({ kind, title, at: clock }); }) as any,
   now: () => clock,
   journal: ((stream: string, payload: any) => { (rows[stream] ||= []).push({ timestamp: clock, ...payload }); return {}; }) as any,
   read: ((stream: string) => rows[stream] ?? []) as any,
@@ -43,8 +45,16 @@ check('records every tick to ticks.jsonl', rows.ticks.length === ticks.length, `
 check('flags the 25850 wall failure around 09:24', titles.some((x: string) => /^09:2[3-5] Wall failed · 25850/.test(x)), titles.filter((x: string) => /failed/.test(x)).join(' | '));
 const conf = rows.copilot.find((e: any) => e.event === 'SETUP' && e.stage === 'CONFIRMED' && e.side === 'LONG' && e.wall === 25800);
 check('confirms the 25800 LONG at 09:31 (journalled)', conf && hhmm(conf.barAt) === '09:31', conf ? hhmm(conf.barAt) : 'none');
-check('PAPER shadow entered on it and hit target', st.shadow?.side === 'LONG' && st.shadow.entryTime.startsWith('09:31') && st.shadow.result === 'TARGET' && st.shadow.points === 30,
-  JSON.stringify(st.shadow));
+// The fixture has no breadth, so the day rule runs on open + 5-min trend + writers only:
+// the first confirmation passing it is the 09:21 LONG off 25850 (stopped -30).
+const go = st.decision?.go;
+check('today\'s GO = first confirmation passing the day rule (09:21 LONG 25850)', go?.side === 'LONG' && go.wall === 25850 && hhmm(go.barAt) === '09:21', JSON.stringify(go));
+check('PAPER shadow follows today\'s GO', st.shadow?.entryT === go?.barAt && st.shadow.result === 'STOP' && st.shadow.points === -30, JSON.stringify(st.shadow));
+check('GO outcome recorded for the record', go?.outcome?.result === 'STOP', JSON.stringify(go?.outcome));
+check('a later confirmation (09:31 LONG 25800) does not replace it', hhmm(go?.barAt ?? 0) === '09:21');
+check('push: one GO, inside its 3-min window', pushes.filter(p => p.kind === 'go').length === 1 && pushes.find(p => p.kind === 'go')!.at <= go!.validUntil, JSON.stringify(pushes));
+check('push: target reached on the logged trade', pushes.some(p => p.kind === 'trade' && /TARGET/.test(p.title)));
+check('decision: the logged ticket is off plan (09:32 LONG, GO was 09:21)', st.decision.state === 'IN_TRADE' && st.decision.onPlan === false, `${st.decision.state} ${st.decision.onPlan}`);
 check('shadow is journalled (entry + exit)', rows.copilot.filter(r => /^SHADOW_/.test(r.event)).length === 2);
 check('watched trade: target alert fired', titles.some((x: string) => /Target reached/.test(x)));
 check('no stop alert (25795 never broke)', !titles.some((x: string) => /stop level is hit/.test(x)));
@@ -66,7 +76,7 @@ check('stale price raises an in-app alert', cp.status().alerts.some((a: any) => 
   clock = ist('15:41:00');
   await cp.tickClock({ state: null, premarketRows: rows.premarket });
   const eod = files['copilot-eod.md'] || '';
-  check('EOD report written with shadow and replay sections', /PAPER shadow/.test(eod) && /TARGET \+30 pts/.test(eod) && /Every confirmed setup/.test(eod));
+  check('EOD report written with shadow and replay sections', /PAPER shadow/.test(eod) && /STOP -30 pts/.test(eod) && /Every confirmed setup/.test(eod));
   check('EOD only once per day', (await cp.tickClock({ state: null, premarketRows: rows.premarket }), cp.status().alerts.filter((a: any) => a.kind === 'eod').length === 1));
 
   // Self-healing charts: none on disk by 08:56 -> exactly one guarded re-pull.
