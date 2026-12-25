@@ -203,6 +203,89 @@ export function paperReport(sessions) {
   };
 }
 
+/** Check for missing trading days (weekdays not in NSE holidays, between first and last recorded day). */
+function checkMissingTradingDays(dayDirs) {
+  if (dayDirs.length < 2) return [];
+  const days = dayDirs.sort();
+  const issues = [];
+  const nseHolidays = new Set([
+    '2026-01-26', '2026-03-10', '2026-03-29', '2026-03-30', '2026-04-02', '2026-04-10',
+    '2026-05-15', '2026-05-26', '2026-07-17', '2026-08-15', '2026-08-27', '2026-09-16',
+    '2026-10-02', '2026-10-05', '2026-10-19', '2026-11-14', '2026-11-16', '2026-12-25'
+  ]);
+  const first = new Date(days[0] + 'T00:00:00Z');
+  const last = new Date(days[days.length - 1] + 'T00:00:00Z');
+  const hasDay = new Set(days);
+  for (let d = new Date(first); d <= last; d.setUTCDate(d.getUTCDate() + 1)) {
+    const dow = d.getUTCDay();
+    if (dow === 0 || dow === 6) continue; // skip weekends
+    const dateStr = d.toISOString().slice(0, 10);
+    if (nseHolidays.has(dateStr) || hasDay.has(dateStr)) continue;
+    issues.push(`missing ${dateStr}`);
+  }
+  return issues;
+}
+
+/** Check for feed gaps > 5 min inside 09:15–15:30. */
+function checkFeedGaps(ticks) {
+  const issues = [];
+  if (!ticks || ticks.length < 2) return issues;
+  for (let i = 1; i < ticks.length; i++) {
+    const prev = ticks[i - 1];
+    const curr = ticks[i];
+    const gapMs = curr.t - prev.t;
+    if (gapMs > 5 * 60_000) {
+      const prevHm = new Date(prev.t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+      const currHm = new Date(curr.t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+      if (prevHm >= '09:15' && currHm <= '15:30') {
+        const gapMin = Math.round(gapMs / 60_000);
+        issues.push(`gap ${gapMin} min at ${currHm}`);
+      }
+    }
+  }
+  return issues;
+}
+
+/** Check for OI ladder anomalies (strike list capped, far fewer strikes than median, OI unchanged > 15 min). */
+function checkOiAnomalies(ticks) {
+  const issues = [];
+  if (!ticks || ticks.length < 2) return issues;
+  const withLadder = ticks.filter(t => t.oiLadder && typeof t.oiLadder === 'string');
+  if (withLadder.length < 2) return issues;
+  
+  const strikeCounts = [];
+  for (const t of withLadder) {
+    try {
+      const ladder = JSON.parse(t.oiLadder);
+      if (Array.isArray(ladder)) strikeCounts.push(ladder.length);
+    } catch {}
+  }
+  if (strikeCounts.length < 2) return issues;
+  
+  const median = strikeCounts.sort((a, b) => a - b)[Math.floor(strikeCounts.length / 2)];
+  for (const count of strikeCounts) {
+    if (count < median * 0.7) {
+      issues.push(`strike list capped (${count} vs median ${median})`);
+      break;
+    }
+  }
+  
+  for (let i = 1; i < withLadder.length; i++) {
+    const timeDiffMin = (withLadder[i].t - withLadder[i - 1].t) / 60_000;
+    if (timeDiffMin > 15) {
+      try {
+        const prev = JSON.parse(withLadder[i - 1].oiLadder);
+        const curr = JSON.parse(withLadder[i].oiLadder);
+        if (JSON.stringify(prev) === JSON.stringify(curr)) {
+          issues.push(`OI unchanged for ${Math.round(timeDiffMin)} min`);
+          break;
+        }
+      } catch {}
+    }
+  }
+  return issues;
+}
+
 /** Build health report facts (hygiene, replay stats, drift). */
 export function buildHealthFacts(hygiene, replay, drift) {
   return {
@@ -217,7 +300,9 @@ export function healthReport(hygiene, replay, drift) {
   const facts = buildHealthFacts(hygiene, replay, drift);
   const suggestions = [];
   if (drift?.alarm) {
-    suggestions.push('Last 10 signals: ' + (drift.last10?.wins ?? 0) + ' wins, ' + (drift.last10?.pts ?? 0) + ' pts — system off until reviewed');
+    const wins = drift.last10?.wins ?? 0;
+    const pts = drift.last10?.pts ?? 0;
+    suggestions.push(`Last 10 signals: ${wins} wins, ${pts} pts — system off until reviewed`);
   }
   return {
     day: istDateStr(),

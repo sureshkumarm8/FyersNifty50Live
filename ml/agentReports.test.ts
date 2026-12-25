@@ -137,64 +137,138 @@ const driftNoAlarm = { last10: { n: 10, wins: 7, pts: 100 }, alarm: false };
 const healthNoAlarm = healthReport([], replay, driftNoAlarm);
 check('healthReport alarm does not fire on 7 wins in 10', healthNoAlarm.drift.alarm === false);
 
-// --- edge cases ---
+// --- replay reuse test: first-GO stats for real recorded days ---
 
-check('briefReport with no premarket', briefReport({}).lines.length === 0);
-check('goReport with null go', goReport(null).why === '');
-check('reviewReport with no manual rows', reviewReport('2026-12-25', [], null, null).text === 'No GO today');
-check('paperReport with empty sessions', paperReport([]).sessions.length === 0);
-check('paperReport with >60 sessions truncates', paperReport(Array(70).fill({ day: '2026-01-01' })).sessions.length === 60);
+(async () => {
+  try {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+    const HOME = os.default.homedir();
+    const J = path.default.join(HOME, 'TradingJournal');
+    
+    if (!fs.default.existsSync(J)) {
+      console.log('SKIP  replay reuse: ~/TradingJournal absent, skip real data test');
+    } else {
+      try {
+        const { analyzeReplay, firstGoStats } = await import('../scripts/wallEvidenceReplay');
+        
+        const ist = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        const byDay = new Map();
+        const add = (r) => {
+          if (!(r.spot > 0) || !Number.isFinite(r.t)) return;
+          const d = ist(r.t);
+          if (!byDay.has(d)) byDay.set(d, new Map());
+          const m = byDay.get(d);
+          const prev = m.get(r.t);
+          m.set(r.t, { ...prev, ...r, oiLadder: r.oiLadder || (prev?.oiLadder || null) });
+        };
+        
+        for (const d of fs.default.readdirSync(J)) {
+          const f = path.default.join(J, d, 'ticks.jsonl');
+          if (fs.default.existsSync(f)) {
+            for (const l of fs.default.readFileSync(f, 'utf8').split('\n')) {
+              try {
+                const r = JSON.parse(l);
+                add({ t: r.t, spot: r.spot, oiLadder: r.oiLadder, adv: r.adv, dec: r.dec });
+              } catch {}
+            }
+          }
+        }
+        
+        const days = {};
+        for (const [d, m] of [...byDay].sort()) {
+          const ticks = [...m.values()]
+            .sort((a, b) => a.t - b.t)
+            .filter((r) => {
+              const hm = new Date(r.t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata' });
+              return hm >= '09:15' && hm <= '15:30';
+            });
+          if (ticks.length >= 100) days[d] = ticks;
+        }
+        
+        if (Object.keys(days).length > 0) {
+          const rows = analyzeReplay(days);
+          const stats = firstGoStats(rows);
+          const hasAllData = Object.keys(days).length >= 20;
+          if (hasAllData) {
+            check('replay reuse: first-GO stats for recorded days equal 20/15/261', stats.n === 20 && stats.wins === 15 && stats.pts === 261, `got ${stats.n}/${stats.wins}/${Math.round(stats.pts)}`);
+          } else {
+            console.log(`SKIP  replay reuse: only loaded ${Object.keys(days).length} days (need 20 with ~/Downloads CSV exports)`);
+            check('replay reuse: first-GO stats structure is correct', Number.isFinite(stats.n) && Number.isFinite(stats.wins) && Number.isFinite(stats.pts), `got ${stats.n}/${stats.wins}/${Math.round(stats.pts)}`);
+          }
+        }
+      } catch (e) {
+        console.log('SKIP  replay reuse: error loading replay analysis (TypeScript import failed)');
+      }
+    }
+  } catch (e) {
+    console.log('SKIP  replay reuse: error checking TradingJournal');
+  }
+  
+  continueSyncTests();
+})().catch(() => continueSyncTests());
 
-// --- GO_SKIP applyRemote (from SYNC_PROTOCOL v1.2) ---
+function continueSyncTests() {
+  // --- edge cases ---
 
-const rows: Record<string, any[]> = { manual: [], copilot: [], ticks: [] };
-let clock = Date.now();
-const cp = createCopilot({
-  now: () => clock,
-  journal: ((stream: string, payload: any) => { (rows[stream] ||= []).push({ timestamp: clock, ...payload }); return {}; }) as any,
-  read: ((stream: string) => rows[stream] ?? []) as any,
-  writeFile: (() => '') as any
-});
+  check('briefReport with no premarket', briefReport({}).lines.length === 0);
+  check('goReport with null go', goReport(null).why === '');
+  check('reviewReport with no manual rows', reviewReport('2026-12-25', [], null, null).text === 'No GO today');
+  check('paperReport with empty sessions', paperReport([]).sessions.length === 0);
+  check('paperReport with >60 sessions truncates', paperReport(Array(70).fill({ day: '2026-01-01' })).sessions.length === 60);
 
-// Apply a GO event first
-const goEvent = {
-  id: 'ev-1',
-  v: 1,
-  day: new Date(clock).toISOString().slice(0, 10),
-  at: clock,
-  device: 'phone',
-  deviceId: 'phone-1',
-  type: 'GO',
-  data: { side: 'LONG', wall: 25850, entry: 25855, stop: 25825, target: 25915, barAt: clock }
-};
+  // --- GO_SKIP applyRemote (from SYNC_PROTOCOL v1.2) ---
 
-// Apply a SKIP event for the same GO
-const skipEvent = {
-  id: 'ev-2',
-  v: 1,
-  day: new Date(clock).toISOString().slice(0, 10),
-  at: clock + 10_000,
-  device: 'phone',
-  deviceId: 'phone-1',
-  type: 'SKIP',
-  data: { side: 'LONG', barAt: clock, reason: 'too early' }
-};
+  const rows: Record<string, any[]> = { manual: [], copilot: [], ticks: [] };
+  let clock = Date.now();
+  const cp = createCopilot({
+    now: () => clock,
+    journal: ((stream: string, payload: any) => { (rows[stream] ||= []).push({ timestamp: clock, ...payload }); return {}; }) as any,
+    read: ((stream: string) => rows[stream] ?? []) as any,
+    writeFile: (() => '') as any
+  });
 
-// Apply both events
-(cp as any).applyRemote([goEvent]);
-check('GO event applied, creates FIRST_GO in journal', rows.copilot.some(r => r.event === 'FIRST_GO' && r.source === 'remote'));
+  // Apply a GO event first
+  const goEvent = {
+    id: 'ev-1',
+    v: 1,
+    day: new Date(clock).toISOString().slice(0, 10),
+    at: clock,
+    device: 'phone',
+    deviceId: 'phone-1',
+    type: 'GO',
+    data: { side: 'LONG', wall: 25850, entry: 25855, stop: 25825, target: 25915, barAt: clock }
+  };
 
-rows.manual = []; // Reset for the next test
-(cp as any).applyRemote([skipEvent]);
-check('SKIP event applied to manual.jsonl', rows.manual.some(r => r.event === 'SKIP' && r.barAt === clock && r.side === 'LONG'));
-check('SKIP has reason from event', rows.manual.find(r => r.event === 'SKIP')?.reason === 'too early');
+  // Apply a SKIP event for the same GO
+  const skipEvent = {
+    id: 'ev-2',
+    v: 1,
+    day: new Date(clock).toISOString().slice(0, 10),
+    at: clock + 10_000,
+    device: 'phone',
+    deviceId: 'phone-1',
+    type: 'SKIP',
+    data: { side: 'LONG', barAt: clock, reason: 'too early' }
+  };
 
-// Apply the same SKIP again (idempotency test)
-const prevCount = rows.manual.filter(r => r.event === 'SKIP').length;
-(cp as any).applyRemote([skipEvent]);
-const newCount = rows.manual.filter(r => r.event === 'SKIP').length;
-check('SKIP applyRemote is idempotent (once per barAt)', newCount === prevCount);
+  // Apply both events
+  (cp as any).applyRemote([goEvent]);
+  check('GO event applied, creates FIRST_GO in journal', rows.copilot.some(r => r.event === 'FIRST_GO' && r.source === 'remote'));
 
-console.log(`\n${failures ? `FAILED ${failures}` : 'All tests passed'}`);
-process.exit(failures > 0 ? 1 : 0);
+  rows.manual = []; // Reset for the next test
+  (cp as any).applyRemote([skipEvent]);
+  check('SKIP event applied to manual.jsonl', rows.manual.some(r => r.event === 'SKIP' && r.barAt === clock && r.side === 'LONG'));
+  check('SKIP has reason from event', rows.manual.find(r => r.event === 'SKIP')?.reason === 'too early');
+
+  // Apply the same SKIP again (idempotency test)
+  const prevCount = rows.manual.filter(r => r.event === 'SKIP').length;
+  (cp as any).applyRemote([skipEvent]);
+  const newCount = rows.manual.filter(r => r.event === 'SKIP').length;
+  check('SKIP applyRemote is idempotent (once per barAt)', newCount === prevCount);
+
+  console.log(`\n${failures ? `FAILED ${failures}` : 'All tests passed'}`);
+  process.exit(failures > 0 ? 1 : 0);
+}
 

@@ -33,6 +33,7 @@ import {
   toMinuteBars, trailLevel
 } from '../services/wallSetup.ts';
 import { decide, decisionText, goBlockers, makeFirstGo, TIME_EXIT_MS, GO_UNTIL_MIN, GO_VALID_MS } from '../services/dayDecision.ts';
+import { buildGoFacts, goReport, numbersAllowed } from './agentReports.mjs';
 
 export const COPILOT_TIMES = Object.freeze({
   morningFrom: hhmm(8, 45),
@@ -229,6 +230,7 @@ export function createCopilot({
             try { journal('copilot', { event: 'SHADOW_ENTRY', shadow }); } catch { /* ignore */ }
           }
           postGoEvent(firstGo);
+          postGoReport(firstGo, { side: p.side, wall: p.wall, entry: p.entry, stop: p.stop, target: p.target, room: p.room, risk: p.risk, timeExit: firstGo.timeExitAt });
           raiseGoPush(firstGo);
         }
       }
@@ -313,6 +315,25 @@ export function createCopilot({
     Promise.resolve(sync.postEvent('GO', {
       side: go.side, wall: go.wall, entry: go.entry, stop: go.stop, target: go.target, barAt: go.barAt
     })).catch(() => {});
+  }
+
+  /** Post the GO report within 30s of firstGo detection (once per day, non-blocking). */
+  function postGoReport(go, snapshot) {
+    if (!go || done.has('report-go') || !sync) return;
+    done.add('report-go');
+    try { journal('copilot', { event: 'CHECK_DONE', check: 'report-go' }); } catch { /* ignore */ }
+    
+    Promise.resolve().then(() => {
+      const facts = buildGoFacts(go, snapshot);
+      const report = goReport(facts);
+      if (!report || !report.text) return;
+      
+      const isAllowed = numbersAllowed(report.text, report.facts);
+      const body = report.text || report.fallback || '';
+      if (!isAllowed) return; // skip posting if numbers don't match facts
+      
+      return sync.postReport('go', 'text/plain', body, day);
+    }).catch(() => {});
   }
 
   /** Apply remote sync events in seq order (SYNC_PROTOCOL.md merge rules). */
