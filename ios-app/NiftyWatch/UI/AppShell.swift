@@ -13,6 +13,8 @@ struct AppShell: View {
     var body: some View {
         ZStack(alignment: .leading) {
             Color.clear.onAppear {
+                ManualModel.shared.start()
+                PaperTwinRecorder.shared.start()
                 if let d = UserDefaults.standard.string(forKey: "launchDest"), Dest(rawValue: d) != nil { destId = d }
                 UserDefaults.standard.removeObject(forKey: "launchDest")
             }
@@ -56,6 +58,12 @@ struct AppShell: View {
         case .replay: ReplayView(openDecision: { destId = Dest.decision.rawValue })
         case .paytmLogin: PaytmLoginView(onDone: { destId = Dest.ready.rawValue })
         case .settings: AppSettingsView(openLogin: { destId = Dest.paytmLogin.rawValue })
+        case .manual: ManualView(openJournal: { destId = Dest.journal.rawValue })
+        case .journal: JournalView()
+        case .agent: AgentView(openPaperTwin: { destId = Dest.paperTwin.rawValue }, openWatchSetup: { destId = Dest.ready.rawValue })
+        case .paperTwin: PaperTwinView()
+        case .cockpit, .stocks, .options, .history, .preMarket, .aiLab, .vision, .paper, .webManual, .autoTrade, .nifty50Ops, .webSettings:
+            WebScreen(dest: d)
         }
     }
 }
@@ -137,7 +145,7 @@ private struct SideMenu: View {
                 .background(Ink.surface2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.bottom, 8)
                 ForEach(Dest.Group.allCases, id: \.self) { g in
-                    let items = Dest.allCases.filter { $0.group == g }
+                    let items = Dest.allCases.filter { $0.group == g && $0.inMenu }
                     if !items.isEmpty {
                         LabelText(g.rawValue).padding(.top, 12).padding(.leading, 12)
                         ForEach(items) { d in
@@ -146,6 +154,11 @@ private struct SideMenu: View {
                                     Image(systemName: d.icon).frame(width: 24)
                                     Text(d.label).font(.body.weight(.medium))
                                     Spacer()
+                                    if d.needsMac {
+                                        Text("Mac").font(.system(size: 9, weight: .bold)).tracking(0.5).foregroundStyle(Ink.muted)
+                                            .padding(.horizontal, 5).padding(.vertical, 1)
+                                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Ink.line, lineWidth: 1))
+                                    }
                                 }
                                 .foregroundStyle(d == selected ? Ink.go : Ink.text)
                                 .padding(.horizontal, 12).padding(.vertical, 11)
@@ -154,6 +167,9 @@ private struct SideMenu: View {
                         }
                     }
                 }
+                Divider().overlay(Ink.line).padding(.vertical, 12)
+                Text("\"Mac\" screens use the Mac's local server and are limited from the phone.").font(.footnote).foregroundStyle(Ink.faint)
+                    .padding(.horizontal, 12)
             }
             .padding(16)
         }

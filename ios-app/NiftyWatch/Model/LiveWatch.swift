@@ -55,6 +55,11 @@ final class LiveWatch: ObservableObject {
         guard !configured else { return }
         configured = true
         self.model = model
+        // Journal trades saved on the Journal screen go to the Mac's journal of record (v1.1 JOURNAL_TRADE)
+        let syncService = sync
+        SyncPost.send = { dataJSON in
+            Task.detached(priority: .utility) { _ = await syncService.postEvent(type: "JOURNAL_TRADE", dataJson: dataJSON) }
+        }
         model.syncEventPoster = { [weak self] type, dataJson in
             guard let self else { return }
             Task.detached(priority: .utility) {
