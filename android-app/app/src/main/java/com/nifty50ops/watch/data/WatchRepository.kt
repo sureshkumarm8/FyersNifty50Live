@@ -25,6 +25,10 @@ import com.nifty50ops.watch.engine.manual.StopGuardState
 import com.nifty50ops.watch.engine.manual.TicketInput
 import com.nifty50ops.watch.engine.manual.TicketResult
 import com.nifty50ops.watch.engine.manual.WatchedTrade
+import com.nifty50ops.watch.engine.manual.Bias
+import com.nifty50ops.watch.engine.manual.PreTradeRoutine
+import com.nifty50ops.watch.engine.manual.PanelGos
+import com.nifty50ops.watch.engine.manual.PreTradeState
 
 import com.nifty50ops.watch.engine.istClock
 
@@ -40,6 +44,7 @@ import com.nifty50ops.watch.engine.WallsAt
 import com.nifty50ops.watch.engine.WatchAlert
 import com.nifty50ops.watch.engine.Watcher
 import com.nifty50ops.watch.engine.DayDecision
+import com.nifty50ops.watch.engine.DayState
 import com.nifty50ops.watch.engine.SetupEvent
 import com.nifty50ops.watch.engine.FirstGo
 import com.nifty50ops.watch.engine.Shadow
@@ -94,7 +99,9 @@ data class WatchUi(
     val sparkline: List<Double> = emptyList(),
     val peer: PeerStatus? = null,
     val goSkippedBarAt: Long? = null,
-    val openTrade: TradeRecord? = null
+    val openTrade: TradeRecord? = null,
+    /** every GO the Manual panel gave today, oldest first */
+    val panelGos: List<FirstGo> = emptyList()
 ) {
     sealed interface Mode {
         data object Idle : Mode
@@ -202,6 +209,19 @@ object WatchRepository {
         alertSink(a, watcher.decision(a.at), !live)
     }
 
+    /** Panel GOs the trader skipped (barAt). In memory: a restart shows a still-open one again. */
+    private val panelSkipped = mutableSetOf<Long>()
+
+    /** Today's panel GOs (Manual engine, wall-map ● dots) up to [now]. */
+    private fun panelGos(now: Long): List<FirstGo> =
+        _manual.value.takeIf { it.day == istDate(now) }?.snapshot?.rows?.let(PanelGos::list)?.filter { it.confirmedAt <= now } ?: emptyList()
+
+    /** The first-GO decision, with later panel GOs: a missed first GO no longer ends the day. */
+    private fun decisionNow(now: Long): DayDecision {
+        val w = watcher
+        return PanelGos.apply(now, w.decision(now), panelGos(now), panelSkipped) { w.decision(now, it) }
+    }
+
     private fun publish(mode: WatchUi.Mode, now: Long) {
         val w = watcher
         val last = w.ticks.lastOrNull()
@@ -242,7 +262,7 @@ object WatchRepository {
             now = now
         )
         _ui.value = WatchUi(
-            mode = mode, now = now, decision = w.decision(now),
+            mode = mode, now = now, decision = decisionNow(now), panelGos = panelGos(now),
             spot = last?.spot, open = w.ticks.lastOrNull { it.open != null }?.open ?: w.ticks.firstOrNull()?.spot,
             walls = w.walls, longStage = stage(Side.LONG), shortStage = stage(Side.SHORT),
             events = w.events.takeLast(80).reversed(), firstGo = w.firstGo, shadow = w.shadow?.copy(),
@@ -277,8 +297,41 @@ object WatchRepository {
     data class ManualUi(
         val snapshot: ManualSnapshot? = null, val onTrack: OnTrack? = null, val watched: WatchedTrade? = null,
         val guard: StopGuardState? = null, val lock: DayLock? = null, val tradesToday: Int = 0,
-        val day: String = "", val dayTicks: List<Tick> = emptyList(), val practice: Boolean = false
+        val day: String = "", val dayTicks: List<Tick> = emptyList(), val practice: Boolean = false,
+        /** the pre-trade routine (09:20 scenarios, 09:25 bias) and the side the trader said they're hoping for */
+        val routine: PreTradeState? = null, val hope: Bias? = null
     )
+    private val hopes = HashMap<String, Bias>()
+    private val loggedReads = HashSet<String>()
+
+    /** "Which one am I hoping for?" — named to catch bias. Live: a ROUTINE row in the phone's journal. */
+    fun setHope(ctx: Context, hope: Bias) {
+        val day = _manual.value.day.ifEmpty { return }
+        hopes[day] = hope
+        if (!_manual.value.practice) ManualStore.append(ctx, day, buildJsonObject {
+            put("event", "ROUTINE"); put("kind", "HOPE"); put("timestamp", Clock.now()); put("hope", hope.name); put("source", "phone")
+        })
+        _manual.value = _manual.value.copy(hope = hope)
+    }
+
+    private fun hopeFor(ctx: Context, day: String, practice: Boolean): Bias? = hopes[day] ?: if (practice) null else
+        ManualStore.rows(ctx, day).lastOrNull { it["event"]?.jsonPrimitive?.content == "ROUTINE" && it["kind"]?.jsonPrimitive?.content == "HOPE" }
+            ?.get("hope")?.jsonPrimitive?.content?.let { runCatching { Bias.valueOf(it) }.getOrNull() }?.also { hopes[day] = it }
+
+    /** Each checkpoint read once into the journal (live), so the daily scorecard can be filled from it. */
+    private fun logRoutineReads(ctx: Context, day: String, s: PreTradeState?) {
+        s ?: return
+        for (r in s.reads) {
+            val key = "$day@${r.at}"
+            if (!loggedReads.add(key)) continue
+            if (ManualStore.rows(ctx, day).any { it["event"]?.jsonPrimitive?.content == "ROUTINE" && it["kind"]?.jsonPrimitive?.content == "BIAS" && it["at"]?.jsonPrimitive?.content == r.at.toString() }) continue
+            ManualStore.append(ctx, day, buildJsonObject {
+                put("event", "ROUTINE"); put("kind", "BIAS"); put("timestamp", Clock.now()); put("at", r.at); put("read", r.bias.name)
+                put("bull", r.bull); put("bear", r.bear); put("inForce", s.bias?.name); put("source", "phone")
+                put("checks", kotlinx.serialization.json.buildJsonArray { r.checks.forEach { c -> add(buildJsonObject { put("id", c.id); put("lean", c.lean.name); put("detail", c.detail) }) } })
+            })
+        }
+    }
     private val _manual = MutableStateFlow(ManualUi())
     val manual: StateFlow<ManualUi> = _manual.asStateFlow()
     private var manualKey: String? = null
@@ -324,7 +377,9 @@ object WatchRepository {
                 val lock = ManualEngine.dayLock(day, record.map { DayRecordTrade(it.date, it.net, it.gross) }, stopHitDay == day)
                 val tradesToday = if (practice) (if (t != null) 1 else 0) else maxOf(ManualStore.ticketsToday(ctx, now), if (t != null) 1 else 0)
                 val snap = ManualEngine.snapshot(ticks, now, tradesToday, 1, watched, guard, lock, nextOpenLabel(now))
-                _manual.value = ManualUi(snap, ManualEngine.onTrack(record), watched, guard, lock, tradesToday, day, ticks, practice)
+                val routine = runCatching { PreTradeRoutine.read(ticks, snap?.rows ?: emptyList(), now) }.getOrNull()
+                if (!practice) logRoutineReads(ctx, day, routine)
+                _manual.value = ManualUi(snap, ManualEngine.onTrack(record), watched, guard, lock, tradesToday, day, ticks, practice, routine, hopeFor(ctx, day, practice))
             } catch (e: Exception) {
                 // the Manual screen is advisory: a failure must never touch the watcher
             } finally { manualBusy.set(false) }
@@ -444,7 +499,7 @@ object WatchRepository {
                 val now = Clock.now()
                 val w = watcher
                 val last = w.ticks.lastOrNull()
-                val d = w.decision(now)
+                val d = decisionNow(now)
                 val g = w.firstGo
                 // post today's GO once per day, only from local detection; the flag is persisted with
                 // the alerts (sentOnce), so a restart does not post it again
@@ -772,9 +827,11 @@ object WatchRepository {
 
     fun logTrade(side: Side, entry: Double?, stop: Double?, target: Double?) = scope.launch {
         val now = _ui.value.now
-        val g = watcher.firstGo
+        val first = watcher.firstGo
         // One choice per GO: cannot enter a GO that was already skipped.
-        if (g != null && watcher.goSkippedBarAt == g.barAt && side == g.side && now <= g.validUntil + 2 * 60_000L) return@launch
+        if (first != null && watcher.goSkippedBarAt == first.barAt && side == first.side && now <= first.validUntil + 2 * 60_000L) return@launch
+        // the GO on screen: today's first, or a later panel GO
+        val g = _ui.value.decision?.takeIf { it.state == DayState.GO }?.go ?: first
         val onPlan = g != null && side == g.side && now >= g.barAt && now <= g.validUntil
         val goBarAt = if (g != null && side == g.side && now >= g.barAt) g.barAt else null
         watcher.logTrade(side, entry, stop, target, now)
@@ -797,6 +854,8 @@ object WatchRepository {
     /** Record Skip on today's GO. One choice per GO; persisted + posts GO_SKIP when live. Replay = practice only. */
     fun skipGo(reason: String? = null) = scope.launch {
         val now = _ui.value.now
+        val shown = _ui.value.decision?.takeIf { it.state == DayState.GO }?.go
+        if (shown != null && shown.barAt != watcher.firstGo?.barAt) { panelSkipped += shown.barAt; publish(_ui.value.mode, now); return@launch }
         val g = watcher.firstGo ?: return@launch
         if (!watcher.skipGo(g.barAt)) return@launch
         recordTradeEvent(istDate(now), TradeEvent.Skip(now, g.barAt, g.side, reason), persist = live)

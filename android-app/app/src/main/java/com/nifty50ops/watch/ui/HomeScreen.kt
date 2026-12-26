@@ -53,6 +53,7 @@ import com.nifty50ops.watch.data.WatchRepository
 import com.nifty50ops.watch.data.WatchUi
 import com.nifty50ops.watch.engine.DayDecision
 import com.nifty50ops.watch.engine.DayState
+import com.nifty50ops.watch.engine.FirstGo
 import com.nifty50ops.watch.engine.Plan
 import com.nifty50ops.watch.engine.Side
 import com.nifty50ops.watch.engine.fmtIn
@@ -70,6 +71,7 @@ private val Card = RoundedCornerShape(20.dp)
 @Composable
 fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, onOpenTrades: () -> Unit = {}, modifier: Modifier = Modifier) {
     val manual by com.nifty50ops.watch.data.WatchRepository.manual.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -93,6 +95,8 @@ fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, onOpenTrades: () -> Unit = {}
             ui.openTrade?.let { OpenTradeBanner(it, onOpenTrades) }
             ActionRow(d, ui.goSkippedBarAt, onEntered)
         }
+        if (ui.panelGos.isNotEmpty()) PanelGosCard(ui.panelGos, ui.decision, ui.firstGo, ui.now)
+        manual.routine?.let { r -> com.nifty50ops.watch.ui.manual.RoutineCard(r, manual.hope) { com.nifty50ops.watch.data.WatchRepository.setHope(ctx, it) } }
         PeerChip(ui.peer)
         MarketCard(ui)
         // the Manual engine's wall map (same card as the Manual screen), under the Nifty card
@@ -397,5 +401,29 @@ fun PeerChip(peer: com.nifty50ops.watch.data.PeerStatus?, modifier: Modifier = M
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(8.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+    }
+}
+
+/** Every GO the Manual panel gave today: the first one is no longer the only one. */
+@Composable
+private fun PanelGosCard(gos: List<FirstGo>, d: DayDecision?, first: FirstGo?, now: Long) {
+    Column(Modifier.fillMaxWidth().clip(Card).background(Ink.surface).border(1.dp, Ink.line, Card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("PANEL GO SIGNALS TODAY · ${gos.size}", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+        gos.asReversed().forEach { g ->
+            val liveNow = d?.state == DayState.GO && d.go?.barAt == g.barAt
+            val status = when {
+                liveNow -> "LIVE · act by ${istClock(g.validUntil, true)}"
+                now <= g.validUntil -> "void or skipped"
+                else -> "window closed ${istClock(g.validUntil)}"
+            } + if (first?.barAt == g.barAt) " · first GO" else ""
+            val color = if (g.side == Side.LONG) Ink.go else Ink.stop
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (liveNow) color.copy(alpha = 0.14f) else Ink.surface2).padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${istClock(g.confirmedAt)}  ${g.side} off ${fmtIn(g.wall)}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = color, modifier = Modifier.weight(1f))
+                    Text(status, style = MaterialTheme.typography.labelSmall, color = if (liveNow) color else Ink.faint)
+                }
+                Text("entry ${fmtIn(g.entry)} · stop ${fmtIn(g.stop)} · target ${fmtIn(g.target)} · chase limit ${fmtIn(g.chaseLimit)}", style = MaterialTheme.typography.bodySmall, color = Ink.text.copy(alpha = if (liveNow) 0.9f else 0.6f))
+            }
+        }
     }
 }

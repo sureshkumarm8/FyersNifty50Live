@@ -187,7 +187,7 @@ fun AppShell(startDest: String? = null, deepLink: String? = null, onDeepLinkCons
     }
 
     if (entering) {
-        val g = ui.firstGo
+        val g = ui.decision?.takeIf { it.state == com.nifty50ops.watch.engine.DayState.GO }?.go ?: ui.firstGo
         ModalBottomSheet(onDismissRequest = { entering = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Ink.surface) {
             EnterSheet(g?.side ?: Side.LONG, g?.entry, g?.stop, g?.target) { e, s, t -> WatchRepository.logTrade(g?.side ?: Side.LONG, e, s, t); entering = false }
         }
@@ -248,7 +248,7 @@ private fun TopBar(ui: WatchUi, dest: Dest, onMenu: () -> Unit) {
         IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "menu", tint = Ink.text) }
         Column(Modifier.weight(1f)) {
             Text(if (dest == Dest.Decision) "Nifty50 Watch" else dest.label, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black), color = Ink.text)
-            Text(if (dest == Dest.Decision) "First GO only · 3 minutes · one trade" else ui.decision?.title ?: "", style = MaterialTheme.typography.bodySmall, color = if (dest == Dest.Decision) Ink.faint else (ui.decision?.tone?.color() ?: Ink.faint))
+            Text(if (dest == Dest.Decision) "Every panel GO · 3 minutes · one trade" else ui.decision?.title ?: "", style = MaterialTheme.typography.bodySmall, color = if (dest == Dest.Decision) Ink.faint else (ui.decision?.tone?.color() ?: Ink.faint))
         }
         val (label, color) = when (val m = ui.mode) {
             is WatchUi.Mode.Replay -> "REPLAY ${m.day.substring(5)}" to Ink.done

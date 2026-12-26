@@ -63,6 +63,11 @@ import com.nifty50ops.watch.engine.manual.SideDecision
 import com.nifty50ops.watch.engine.manual.TicketInput
 import com.nifty50ops.watch.engine.manual.TicketResult
 import com.nifty50ops.watch.engine.manual.Verdict
+import com.nifty50ops.watch.engine.manual.Bias
+import com.nifty50ops.watch.engine.manual.PreTradeRoutine
+import com.nifty50ops.watch.engine.manual.PreTradeState
+import com.nifty50ops.watch.engine.manual.RoutinePhase
+import com.nifty50ops.watch.engine.manual.Scenario
 import com.nifty50ops.watch.engine.num
 import com.nifty50ops.watch.ui.Chip
 import com.nifty50ops.watch.ui.theme.Ink
@@ -330,6 +335,7 @@ private fun PlanTradeCard(ui: WatchRepository.ManualUi, s: ManualSnapshot, onTic
             check.checks.forEach { c -> Text("${when (c.severity) { "BLOCK" -> "✕"; "WARN" -> "!"; else -> "✓" }} ${c.message}", style = MaterialTheme.typography.bodySmall, color = when (c.severity) { "BLOCK" -> Ink.stop; "WARN" -> Ink.warn; else -> Ink.go }) }
         } else Text("Enter the Nifty entry level (or tap Quick plan).", style = MaterialTheme.typography.bodySmall, color = Ink.faint)
         gate?.items?.forEach { g -> Text("${if (g.severity == "REASON") "⚠" else "!"} ${g.message}", style = MaterialTheme.typography.bodySmall, color = if (g.severity == "REASON") Ink.stop else Ink.warn) }
+        PreTradeRoutine.sideWarning(ui.routine, side)?.let { Text("⚠ Pre-trade routine: $it", style = MaterialTheme.typography.bodySmall, color = Ink.warn) }
         if (gate?.needsReason == true) Field("Why take it anyway? (required)", reason, Modifier.fillMaxWidth(), KeyboardType.Text) { reason = it }
         val canLog = input != null && check?.ok == true && gate != null && (!gate.needsReason || reason.isNotBlank()) && ui.lock?.locked != true && !logged
         Button(onClick = { if (canLog) { onTicket(input!!, check!!, gate!!, reason.trim().ifEmpty { null }, panel.context); logged = true } },
@@ -372,3 +378,60 @@ private fun TrailCard(ui: WatchRepository.ManualUi) {
 }
 
 @Suppress("unused") private fun events(s: ManualSnapshot): List<SetupEvent> = s.rows.flatMap { it.events }
+
+private fun biasColor(b: Bias) = when (b) { Bias.BULL -> Ink.up; Bias.BEAR -> Ink.down; Bias.NONE -> Ink.faint }
+
+/** TradingJournal/pre-trade-routine.md: watch 09:15–09:20, both scenarios at 09:20, one side (or none) at 09:25. */
+@Composable
+fun RoutineCard(r: PreTradeState, hope: Bias?, onHope: (Bias) -> Unit) {
+    val tone = r.bias?.let(::biasColor) ?: Ink.done
+    CardBox(tone.copy(alpha = 0.5f)) {
+        Text("PRE-TRADE ROUTINE · ${when (r.phase) { RoutinePhase.PRE_OPEN -> "BEFORE THE OPEN"; RoutinePhase.WATCH -> "09:15–09:20 WATCH"; RoutinePhase.SCENARIOS -> "09:20 SCENARIOS"; RoutinePhase.BIAS -> "09:25 BIAS" }}",
+            style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+        Text(r.headline, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black), color = tone)
+        Text(r.line, style = MaterialTheme.typography.bodyMedium, color = Ink.text.copy(alpha = 0.9f))
+        r.counter?.let { Banner("⚠ $it", Ink.warn) }
+        r.range?.let { g ->
+            Text("Open ${fmtIn(g.open)} · 5-min high ${fmtIn(g.high)} · low ${fmtIn(g.low)}${if (g.bars < 5) " (${g.bars} of 5 bars)" else ""}" +
+                (g.breadthOpen?.let { " · breadth 09:15 $it" } ?: "") + (g.breadth920?.let { " → 09:20 $it" } ?: ""),
+                style = Numbers.copy(fontSize = 12.sp), color = Ink.muted)
+        }
+        val bull = r.bull; val bear = r.bear; val bias = r.bias
+        if (bull != null && bear != null) {
+            Text("Floor ${r.floor?.let { fmtIn(it) } ?: "—"}${r.floorPutL?.let { " (${num(it)} L puts)" } ?: ""} · Ceiling ${r.ceiling?.let { fmtIn(it) } ?: "—"}${r.ceilingCallL?.let { " (${num(it)} L calls)" } ?: ""}",
+                style = Numbers.copy(fontSize = 12.sp), color = Ink.muted)
+            val closed = bias != null && bias != Bias.NONE
+            ScenarioBlock(bull, dim = closed && bias != Bias.BULL)
+            ScenarioBlock(bear, dim = closed && bias != Bias.BEAR)
+            Text("Scenarios are not confirmations. Never enter on one alone.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = Ink.faint)
+            Text("Which one am I hoping for?", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = Ink.text)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("Bull", hope == Bias.BULL) { onHope(Bias.BULL) }; Chip("Bear", hope == Bias.BEAR) { onHope(Bias.BEAR) }; Chip("Neither", hope == Bias.NONE) { onHope(Bias.NONE) }
+            }
+            if (hope != null && bias != null && hope != Bias.NONE && bias != hope)
+                Text("You hoped ${hope.name}; the routine's side is ${bias.name}. Go with the read, not the hope.", style = MaterialTheme.typography.bodySmall, color = Ink.warn)
+        }
+        r.reads.forEach { read ->
+            Text("${istClock(read.at)} · ${read.bias.name} · ${read.bull} bull / ${read.bear} bear", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), color = biasColor(read.bias))
+            read.checks.forEach { c ->
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(when (c.lean) { Bias.BULL -> "▲"; Bias.BEAR -> "▼"; Bias.NONE -> "·" }, color = biasColor(c.lean), fontWeight = FontWeight.Bold, modifier = Modifier.width(18.dp))
+                    Column { Text(c.label, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = Ink.text); Text(c.detail, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = Ink.faint) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScenarioBlock(s: Scenario, dim: Boolean) {
+    val c = biasColor(s.bias).copy(alpha = if (dim) 0.35f else 1f)
+    val text = Ink.text.copy(alpha = if (dim) 0.4f else 0.95f)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.surface2).padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("${s.bias.name}${if (dim) " · CLOSED" else ""} · unconfirmed", style = MaterialTheme.typography.labelSmall, color = c)
+        Text("If price ${s.ifLine}", style = MaterialTheme.typography.bodySmall, color = text)
+        Text("Confirms when: ${s.confirms.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = text)
+        Text("Invalid if: ${s.invalidLine}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = Ink.stop.copy(alpha = if (dim) 0.4f else 1f))
+        Text("Room: ${s.roomLine}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = text)
+    }
+}
