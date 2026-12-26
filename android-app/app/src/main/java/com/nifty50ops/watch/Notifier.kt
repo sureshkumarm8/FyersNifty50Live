@@ -31,7 +31,13 @@ import com.nifty50ops.watch.engine.istClock
 object Notifier {
     const val CH_WATCH = "watching"
     const val CH_ALERTS = "alerts"
+    /** Without Do Not Disturb access: alarms ring through DND only if DND allows alarms (the default). */
     const val CH_ALARM = "alarm_v1"
+    /**
+     * With DND access. Android honours setBypassDnd only for apps with that access, and only when the
+     * channel is created, so granting it needs a new channel id (goal audit 2026-12-26).
+     */
+    const val CH_ALARM_DND = "alarm_dnd_v1"
     const val ID_ONGOING = 1
     private var nextId = 100
     @Volatile private var alarmId = 0
@@ -44,13 +50,51 @@ object Notifier {
         nm.createNotificationChannel(NotificationChannel(CH_ALERTS, "Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "System live, GO window closed, feed stopped"
         })
-        nm.createNotificationChannel(NotificationChannel(CH_ALARM, "GO alarm and trade alarms", NotificationManager.IMPORTANCE_HIGH).apply {
+        val id = alarmChannelId(ctx)
+        nm.createNotificationChannel(NotificationChannel(id, "GO alarm and trade alarms", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Today's GO and your stop / target / time exit. Rings like an alarm."
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
             enableVibration(true); vibrationPattern = longArrayOf(0, 600, 250, 600, 250, 1200)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setBypassDnd(true)
         })
+        // one alarm channel in the phone's settings
+        val other = if (id == CH_ALARM_DND) CH_ALARM else CH_ALARM_DND
+        if (nm.getNotificationChannel(other) != null) nm.deleteNotificationChannel(other)
+    }
+
+    fun dndAccess(ctx: Context): Boolean = ctx.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+
+    private fun alarmChannelId(ctx: Context) = if (dndAccess(ctx)) CH_ALARM_DND else CH_ALARM
+
+    /** True when the GO alarm rings through Do Not Disturb: the channel bypasses DND, or DND is off / lets alarms through. */
+    fun ringsThroughDnd(ctx: Context): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(alarmChannelId(ctx))?.canBypassDnd() == true) return true
+        val p = nm.notificationPolicy ?: return false
+        return p.priorityCategories and NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS != 0
+    }
+
+    /** Notifications enabled for the app and the alarm channel not muted by the user. */
+    fun alarmsAllowed(ctx: Context): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return false
+        return nm.getNotificationChannel(alarmChannelId(ctx))?.importance?.let { it != NotificationManager.IMPORTANCE_NONE } ?: true
+    }
+
+    /**
+     * Clears what a user choice made stale: the GO alarm and older informational alerts (e.g. "GO window
+     * closed" while in a trade). The ongoing watcher notification stays.
+     */
+    fun clearStale(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.id != ID_ONGOING }.forEach { nm.cancel(it.tag, it.id) }
+    }
+
+    /** Watch setup's test: the real alarm channel and full-screen page, with plain test words. */
+    fun testAlarm(ctx: Context) {
+        channels(ctx)
+        alarm(ctx, "TEST · GO alarm works", "If this rang and showed over the lock screen, today's GO will too. Tap OK to stop it.", timeoutMs = 60_000L, fullScreen = true)
     }
 
     private fun openApp(ctx: Context, req: Int = 0, dest: String? = null): PendingIntent {
@@ -98,7 +142,9 @@ object Notifier {
     fun goAlarm(ctx: Context, d: DayDecision?, prefix: String = "", replay: Boolean = false) {
         val g = d?.go
         val title = prefix + (d?.title ?: "GO")
-        val body = if (g != null) "${g.side} off ${fmtIn(g.wall)} · entry ${fmtIn(g.entry)} · stop ${fmtIn(g.stop)} · target ${fmtIn(g.target)}\nEnter only if Nifty ${if (g.side.name == "LONG") "≤" else "≥"} ${fmtIn(g.chaseLimit)} · act by ${istClock(g.validUntil, true)}"
+        // the first line is what a collapsed heads-up shows: keep it short (in / SL / T / act by)
+        val body = if (g != null) "In ${if (g.side.name == "LONG") "≤" else "≥"} ${fmtIn(g.chaseLimit)} · SL ${fmtIn(g.stop)} · T ${fmtIn(g.target)} · by ${istClock(g.validUntil)}\n" +
+                       "${g.side} off ${fmtIn(g.wall)} · entry ${fmtIn(g.entry)} · act by ${istClock(g.validUntil, true)}"
                    else d?.lines?.joinToString("\n") ?: ""
         val left = (g?.validUntil ?: 0) - com.nifty50ops.watch.data.Clock.now()
         val actions = if (g != null) {
@@ -201,7 +247,8 @@ object Notifier {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.activeNotifications.filter { it.id != ID_ONGOING }.forEach { nm.cancel(it.tag, it.id) }
         val full = PendingIntent.getActivity(ctx, 7, Intent(ctx, GoAlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val b = NotificationCompat.Builder(ctx, CH_ALARM).setSmallIcon(R.drawable.ic_stat_watch)
+        channels(ctx)
+        val b = NotificationCompat.Builder(ctx, alarmChannelId(ctx)).setSmallIcon(R.drawable.ic_stat_watch)
             .setContentTitle(title).setContentText(body.lineSequence().first()).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

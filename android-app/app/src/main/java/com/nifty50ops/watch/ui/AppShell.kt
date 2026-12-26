@@ -117,7 +117,8 @@ fun AppShell(startDest: String? = null, deepLink: String? = null, onDeepLinkCons
     var unlockedUntil by remember { mutableLongStateOf(0L) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val web = remember { WebHost(ctx) }
+    // the WebView is created only when a web screen is first opened (it slowed every cold start)
+    val web = remember { lazy { WebHost(ctx) } }
 
     val focusActive = settings.focusMode && Focus.locks(ui.decision) && System.currentTimeMillis() > unlockedUntil
     BackHandler(enabled = drawer.isOpen || dest != Dest.Decision) {
@@ -179,7 +180,7 @@ fun AppShell(startDest: String? = null, deepLink: String? = null, onDeepLinkCons
                     dest == Dest.AppSettings -> SettingsScreen(settings) { f -> Prefs.update(ctx, f) }
                     dest == Dest.Ready -> ReadyScreen(onLogin = { navigate(Dest.Login.id) })
                     dest == Dest.Login -> LoginScreen(onDone = { navigate(Dest.Ready.id) })
-                    dest is Dest.Web -> WebScreen(web, settings.webBase, dest)
+                    dest is Dest.Web -> WebScreen(web.value, settings.webBase, dest)
                 }
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { AlertBanner(ui.alerts.firstOrNull(), ui.now) }
             }
@@ -248,7 +249,7 @@ private fun TopBar(ui: WatchUi, dest: Dest, onMenu: () -> Unit) {
         IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "menu", tint = Ink.text) }
         Column(Modifier.weight(1f)) {
             Text(if (dest == Dest.Decision) "Nifty50 Watch" else dest.label, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black), color = Ink.text)
-            Text(if (dest == Dest.Decision) "Every panel GO · 3 minutes · one trade" else ui.decision?.title ?: "", style = MaterialTheme.typography.bodySmall, color = if (dest == Dest.Decision) Ink.faint else (ui.decision?.tone?.color() ?: Ink.faint))
+            Text(if (dest == Dest.Decision) "First GO only · 3 minutes · one trade" else ui.decision?.title ?: "", style = MaterialTheme.typography.bodySmall, color = if (dest == Dest.Decision) Ink.faint else (ui.decision?.tone?.color() ?: Ink.faint))
         }
         val (label, color) = when (val m = ui.mode) {
             is WatchUi.Mode.Replay -> "REPLAY ${m.day.substring(5)}" to Ink.done
@@ -390,10 +391,6 @@ fun SettingsScreen(s: Prefs.Settings, update: ((Prefs.Settings) -> Prefs.Setting
                 val ageStr = if (ago < 60) "${ago}s" else if (ago < 3600) "${ago / 60}m" else "${ago / 3600}h"
                 Text("Last sync: $ageStr ago", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
             }
-        }
-        SettingCard {
-            Text("Coming next", style = MaterialTheme.typography.titleMedium, color = Ink.text)
-            Text("Paytm login (you type the OTP), live watching in the background, the GO alarm over the lock screen, and the battery checklist for HyperOS.", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
     }
 }

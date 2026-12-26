@@ -37,6 +37,8 @@ import com.nifty50ops.watch.data.Clock
 import com.nifty50ops.watch.data.WatchRepository
 import com.nifty50ops.watch.data.WatchUi
 import com.nifty50ops.watch.engine.DayState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.alpha
 import com.nifty50ops.watch.ui.DecisionHero
 import com.nifty50ops.watch.ui.LevelsGrid
 import com.nifty50ops.watch.ui.theme.Ink
@@ -66,7 +68,8 @@ class GoAlarmActivity : ComponentActivity() {
                         val d = ui.decision
                         if (d != null) {
                             DecisionHero(d, now)
-                            if (d.go != null || d.ticket != null) LevelsGrid(d, now)
+                            // after the window the levels are history: dimmed, so they don't invite a late entry
+                            if (d.go != null || d.ticket != null) Box(Modifier.alpha(if (d.state == DayState.GO || d.state == DayState.IN_TRADE) 1f else 0.35f)) { LevelsGrid(d, now) }
                             val alreadySkipped = d.go?.let { ui.goSkippedBarAt == it.barAt } == true && d.ticket == null
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val go = d.go

@@ -107,7 +107,7 @@ fun PaperTwinScreen(ui: WatchUi, modifier: Modifier = Modifier) {
 
         // Today's card
         PaperCard(border = Ink.done.copy(alpha = 0.5f)) {
-            Text("TODAY · $todayDay", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+            Text(if (ui.mode is WatchUi.Mode.Replay) "TODAY (REAL DAY, NOT THE REPLAY) · $todayDay" else "TODAY · $todayDay", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
             if (todaySession != null) {
                 TodaySessionContent(todaySession)
             } else {

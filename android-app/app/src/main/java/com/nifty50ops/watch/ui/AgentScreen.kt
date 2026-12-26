@@ -204,6 +204,7 @@ private fun SelfCheckCard(items: List<SelfCheckItem>, failCount: Int, onFix: (Ch
         }
         items.forEach { item ->
             val color = when {
+                item.id == "live_feed" && item.message.startsWith("Outside trading hours") -> Ink.done // information, not a pass
                 item.ok -> Ink.go
                 item.severity == CheckSeverity.FAIL -> Ink.stop
                 else -> Ink.warn

@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -191,7 +192,12 @@ fun WallMapCard(s: ManualSnapshot) {
                 }
             }
         }
-        Text("● GO confirmation  ○ blocked  ✕ wall failed  ▬ floor  ▬ ceiling", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp), color = Ink.faint)
+        Text(androidx.compose.ui.text.buildAnnotatedString {
+            append("● GO confirmation  ○ blocked  ✕ wall failed  ")
+            withStyle(androidx.compose.ui.text.SpanStyle(color = Ink.up)) { append("▬ floor") }
+            append("  ")
+            withStyle(androidx.compose.ui.text.SpanStyle(color = Ink.down)) { append("▬ ceiling") }
+        }, style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp), color = Ink.faint)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { OiWindow.entries.filter { it != OiWindow.M30 }.forEach { w -> Chip(w.label, w == window) { window = w } } }
         val oi = s.oi[window]
         if (oi == null || oi.rows.isEmpty()) Text("No OI ladder yet.", style = MaterialTheme.typography.bodySmall, color = Ink.faint)

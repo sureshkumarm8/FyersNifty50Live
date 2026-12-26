@@ -17,7 +17,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** 15 Dec: the first GO (SHORT 09:26) went void; the panel gave more GOs at 11:48 and 14:45. */
@@ -40,40 +39,49 @@ class PanelGosTest {
         val gos = PanelGos.list(ManualEngine.snapshot(tk, now)?.rows ?: emptyList()).filter { it.confirmedAt <= now }
         return Run(w, now, gos)
     }
-    private fun Run.decide(skipped: Set<Long> = emptySet()): DayDecision = PanelGos.apply(now, w.decision(now), gos, skipped) { w.decision(now, it) }
-
     @Test fun listsEveryPanelGoNotOnlyTheFirst() {
         val r = run("15:00:00")
         assertEquals(listOf("SHORT 09:26", "SHORT 11:48", "SHORT 14:45"), r.gos.map { "${it.side} ${istClock(it.confirmedAt)}" })
         assertEquals(r.w.firstGo?.barAt, r.gos.first().barAt)
     }
 
-    @Test fun missedFirstGoNoLongerEndsTheDay() {
-        val r = run("09:40:00")
-        assertEquals(DayState.MISSED, r.w.decision(r.now).state)
-        val d = r.decide()
-        assertEquals(DayState.WAITING, d.state)
-        assertFalse(d.lines.any { "Close the app" in it }, d.lines.toString())
-    }
-
-    @Test fun laterPanelGoBecomesTheDecision() {
+    /** The plan is the first GO only: a later panel GO, even inside its 3 minutes, is not a GO. */
+    @Test fun laterPanelGoNeverBecomesTheDecision() {
         val r = run("11:49:00")
-        val d = r.decide()
-        assertEquals(DayState.GO, d.state, d.title + " " + d.lines)
-        assertEquals("11:48", istClock(d.go!!.confirmedAt))
-        assertEquals(Side.SHORT, d.go!!.side)
-        // skipped: back to waiting for the next one
-        assertEquals(DayState.WAITING, r.decide(setOf(d.go!!.barAt)).state)
+        val later = r.gos.last()
+        assertEquals("11:48", istClock(later.confirmedAt))
+        val d = r.w.decision(r.now)
+        assertTrue(d.state != DayState.GO, d.title + " " + d.lines)
+        assertEquals(r.w.firstGo?.barAt, d.go?.barAt)
+        assertEquals("not the plan · record only", PanelGos.status(later, r.w.firstGo, d, null, r.now))
     }
 
-    @Test fun tradeOnALaterPanelGoIsOnPlan() {
+    @Test fun missedFirstGoStillEndsTheDay() {
+        val r = run("09:40:00")
+        val d = r.w.decision(r.now)
+        assertEquals(DayState.MISSED, d.state)
+        assertTrue(d.lines.any { "Close the app" in it }, d.lines.toString())
+    }
+
+    @Test fun tradeOnALaterPanelGoIsOffPlan() {
         val at = istEpochMs(day, "11:49:00")
         val r = run("11:55:00") { w ->
             val g = PanelGos.list(ManualEngine.snapshot(ticks.filter { it.t <= at }, at)?.rows ?: emptyList()).last()
             w.logTrade(g.side, g.entry, g.stop, g.target, at)
         }
-        val d = r.decide()
+        val d = r.w.decision(r.now)
         assertEquals(DayState.IN_TRADE, d.state)
-        assertTrue(d.lines.any { it.startsWith("On plan") }, d.lines.toString())
+        assertEquals(false, d.onPlan, d.lines.toString())
+    }
+
+    /** An entered first GO reads "entered", never "void or skipped" (goal audit 2026-12-26). */
+    @Test fun enteredFirstGoIsLabelledEntered() {
+        val r0 = run("09:26:30")
+        val g = r0.w.firstGo!!
+        val r = run("09:27:00") { w -> w.logTrade(g.side, g.entry, g.stop, g.target, istEpochMs(day, "09:26:40")) }
+        val d = r.w.decision(r.now)
+        assertEquals(DayState.IN_TRADE, d.state)
+        assertEquals("entered · first GO", PanelGos.status(r.gos.first(), r.w.firstGo, d, null, r.now))
+        assertEquals("skipped · first GO", PanelGos.status(r0.gos.first(), r0.w.firstGo, r0.w.decision(r0.now).copy(ticket = null), g.barAt, r0.now))
     }
 }

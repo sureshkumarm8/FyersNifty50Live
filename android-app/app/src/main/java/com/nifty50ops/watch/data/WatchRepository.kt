@@ -209,18 +209,12 @@ object WatchRepository {
         alertSink(a, watcher.decision(a.at), !live)
     }
 
-    /** Panel GOs the trader skipped (barAt). In memory: a restart shows a still-open one again. */
-    private val panelSkipped = mutableSetOf<Long>()
-
     /** Today's panel GOs (Manual engine, wall-map ● dots) up to [now]. */
     private fun panelGos(now: Long): List<FirstGo> =
         _manual.value.takeIf { it.day == istDate(now) }?.snapshot?.rows?.let(PanelGos::list)?.filter { it.confirmedAt <= now } ?: emptyList()
 
-    /** The first-GO decision, with later panel GOs: a missed first GO no longer ends the day. */
-    private fun decisionNow(now: Long): DayDecision {
-        val w = watcher
-        return PanelGos.apply(now, w.decision(now), panelGos(now), panelSkipped) { w.decision(now, it) }
-    }
+    /** The first-GO decision. Later panel GOs are shown for the record only (PanelGos). */
+    private fun decisionNow(now: Long): DayDecision = watcher.decision(now)
 
     private fun publish(mode: WatchUi.Mode, now: Long) {
         val w = watcher
@@ -787,6 +781,7 @@ object WatchRepository {
         if (live) return false
         replayJob?.cancel()
         val app = context.applicationContext
+        com.nifty50ops.watch.Notifier.clearStale(app)
         speed = startSpeed
         replayJob = scope.launch {
             val ticks = loadAsset(app, day)
@@ -817,6 +812,7 @@ object WatchRepository {
     fun stopReplay() {
         if (live) return
         replayJob?.cancel(); replayJob = null
+        appCtx?.let { com.nifty50ops.watch.Notifier.clearStale(it) }
         scope.launch {
             watcher = Watcher(onAlert = ::onAlert)
             alerts.clear()
@@ -830,11 +826,12 @@ object WatchRepository {
         val first = watcher.firstGo
         // One choice per GO: cannot enter a GO that was already skipped.
         if (first != null && watcher.goSkippedBarAt == first.barAt && side == first.side && now <= first.validUntil + 2 * 60_000L) return@launch
-        // the GO on screen: today's first, or a later panel GO
-        val g = _ui.value.decision?.takeIf { it.state == DayState.GO }?.go ?: first
+        // only today's first GO is the plan (later panel GOs are for the record)
+        val g = first
         val onPlan = g != null && side == g.side && now >= g.barAt && now <= g.validUntil
         val goBarAt = if (g != null && side == g.side && now >= g.barAt) g.barAt else null
         watcher.logTrade(side, entry, stop, target, now)
+        appCtx?.let { com.nifty50ops.watch.Notifier.clearStale(it) }
         recordTradeEvent(istDate(now), TradeEvent.Entered(now, side, entry, stop, target, goBarAt, onPlan), persist = live)
         appCtx?.let { ctx ->
             if (live) {
@@ -854,10 +851,9 @@ object WatchRepository {
     /** Record Skip on today's GO. One choice per GO; persisted + posts GO_SKIP when live. Replay = practice only. */
     fun skipGo(reason: String? = null) = scope.launch {
         val now = _ui.value.now
-        val shown = _ui.value.decision?.takeIf { it.state == DayState.GO }?.go
-        if (shown != null && shown.barAt != watcher.firstGo?.barAt) { panelSkipped += shown.barAt; publish(_ui.value.mode, now); return@launch }
         val g = watcher.firstGo ?: return@launch
         if (!watcher.skipGo(g.barAt)) return@launch
+        appCtx?.let { com.nifty50ops.watch.Notifier.clearStale(it) }
         recordTradeEvent(istDate(now), TradeEvent.Skip(now, g.barAt, g.side, reason), persist = live)
         appCtx?.let { ctx ->
             if (live) {
@@ -935,6 +931,7 @@ object WatchRepository {
         val exitAt = if (live) Clock.now() else _ui.value.now
         val lastSpot = watcher.ticks.lastOrNull()?.spot
         watcher.closeTrade()
+        appCtx?.let { com.nifty50ops.watch.Notifier.clearStale(it) }
         if (wasOpen) {
             recordTradeEvent(istDate(exitAt), TradeEvent.Exit(exitAt, lastSpot, "USER"), persist = live)
         }

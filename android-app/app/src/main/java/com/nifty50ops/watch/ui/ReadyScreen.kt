@@ -66,8 +66,6 @@ import com.nifty50ops.watch.data.Options
 import com.nifty50ops.watch.data.Paytm
 import com.nifty50ops.watch.data.Prefs
 import com.nifty50ops.watch.data.WatchRepository
-import com.nifty50ops.watch.engine.AlertKind
-import com.nifty50ops.watch.engine.WatchAlert
 import com.nifty50ops.watch.engine.fmtIn
 import com.nifty50ops.watch.engine.istClock
 import com.nifty50ops.watch.ui.theme.Ink
@@ -100,6 +98,11 @@ fun ReadyScreen(onLogin: () -> Unit) {
     val battery = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ctx.packageName)
     val exactAlarms = SelfCheckCollector.canScheduleExactAlarms(ctx)
     val running = WatchService.running
+    val alarmsOn = notif && Notifier.alarmsAllowed(ctx)
+    val dnd = Notifier.ringsThroughDnd(ctx)
+    val xiaomi = Build.MANUFACTURER.lowercase().let { m -> listOf("xiaomi", "redmi", "poco").any { it in m } }
+    var testMsg by remember { mutableStateOf<String?>(null) }
+    var n = 1
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Do these once; then each morning only the Paytm login.", style = MaterialTheme.typography.bodyMedium, color = Ink.muted)
@@ -127,32 +130,42 @@ fun ReadyScreen(onLogin: () -> Unit) {
             )
         }
 
-        Step(1, "Paytm login (today)", if (loggedIn) "Logged in at ${istClock(Paytm.session!!.savedAt)} · read-only token" else if (Paytm.expired) "Expired — log in again" else "You type the OTP on Paytm's own page", loggedIn, if (loggedIn) "Again" else "Log in", onClick = onLogin)
-        Step(2, "Notifications", if (notif) "Allowed" else "Needed for the GO alarm", notif, "Allow") {
-            if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        Step(n++, "Paytm login (today)", if (loggedIn) "Logged in at ${istClock(Paytm.session!!.savedAt)} · read-only token" else if (Paytm.expired) "Expired — log in again" else "You type the OTP on Paytm's own page", loggedIn, if (loggedIn) "Again" else "Log in", onClick = onLogin)
+        Step(n++, "Notifications", if (alarmsOn) "Allowed" else if (notif) "Turned off in the phone's settings: the GO alarm can't ring" else "Needed for the GO alarm", alarmsOn, "Allow") {
+            if (Build.VERSION.SDK_INT >= 33 && !notif) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
         }
-        Step(3, "Alarm over the lock screen", if (fullScreen) "Allowed" else "Lets the GO page open on a locked phone", fullScreen, "Allow") {
+        Step(n++, "Alarm over the lock screen", if (fullScreen) "Allowed" else "Lets the GO page open on a locked phone", fullScreen, "Allow") {
             if (Build.VERSION.SDK_INT >= 34) ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}")))
         }
-        Step(4, "Exact alarms (09:00 runner)", if (exactAlarms) "Allowed" else "Needed to start watching right at 09:00 IST", exactAlarms, "Allow") {
+        Step(n++, "Rings through Do Not Disturb", if (Notifier.dndAccess(ctx)) "Allowed: the GO alarm rings even in Do Not Disturb" else if (dnd) "OK now (Do Not Disturb lets alarms through). Allow to be sure." else "Do Not Disturb would silence the GO alarm", if (Notifier.dndAccess(ctx)) true else if (dnd) null else false, "Allow") {
+            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
+        Step(n++, "Exact alarms (09:00 runner)", if (exactAlarms) "Allowed" else "Needed to start watching right at 09:00 IST", exactAlarms, "Allow") {
             SelfCheckCollector.openExactAlarmSettings(ctx)
         }
-        Step(5, "Battery: no restrictions", if (battery) "Unrestricted" else "Otherwise the phone pauses the watcher", battery, "Fix") {
+        Step(n++, "Battery: no restrictions", if (battery) "Unrestricted" else "Otherwise the phone pauses the watcher", battery, "Fix") {
             @SuppressLint("BatteryLife")
             val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
             ctx.startActivity(i)
         }
-        Step(6, "HyperOS: Autostart on", if (autostartDone) "Marked done" else "Xiaomi stops apps without it. Turn Autostart on for Nifty50 Watch, then come back.", autostartDone, "Open") {
+        if (xiaomi) Step(n++, "HyperOS: Autostart on", if (autostartDone) "Marked done" else "Xiaomi stops apps without it. Turn Autostart on for Nifty50 Watch, then come back.", autostartDone, "Open") {
             openAutostart(ctx); prefs.edit().putBoolean("autostart", true).apply(); autostartDone = true
         }
-        Step(7, "Test the GO alarm", "Rings in 5 s. Lock the phone now to see it over the lock screen.", null, "Test") {
+        Step(n++, "Test the GO alarm", testMsg ?: if (alarmsOn) "Rings in 5 s. Lock the phone now to see it over the lock screen." else "Allow notifications first: without them the alarm can't ring.", null, "Test") {
+            if (!alarmsOn) {
+                testMsg = "Can't ring: notifications are off. Allow them above, then test again."
+                if (Build.VERSION.SDK_INT >= 33 && !notif) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return@Step
+            }
+            testMsg = "Ringing in 5 s…"
             scope.launch {
                 delay(5_000)
-                val d = WatchRepository.ui.value.decision
-                Notifier.alert(ctx, WatchAlert(AlertKind.GO, "TEST · GO SHORT now", "This is a test alarm.", true, Clock.now()), d?.copy(title = "TEST · GO alarm works", go = d.go), replay = false)
+                Notifier.testAlarm(ctx)
+                testMsg = "Rang at ${istClock(Clock.now())}. Didn't hear it? Check the alarm volume."
             }
         }
-        Step(8, "Test the live feed", feedTest ?: if (loggedIn) "One reading from Paytm now" else "Log in first", null, "Read", enabled = loggedIn) {
+        Step(n++, "Test the live feed", feedTest ?: if (loggedIn) "One reading from Paytm now" else "Log in first", null, "Read", enabled = loggedIn) {
             feedTest = "Reading…"
             scope.launch {
                 val r = withContext(Dispatchers.IO) { LiveFeed.read(ctx) }
@@ -191,8 +204,10 @@ private fun Step(n: Int, title: String, sub: String, ok: Boolean?, action: Strin
             Text(sub, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
         Spacer(Modifier.width(8.dp))
-        Text(action, color = if (enabled) Ink.bg else Ink.faint, fontWeight = FontWeight.Bold,
-            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (enabled) c else Ink.surface2).clickableNoRipple { if (enabled) onClick() }.padding(horizontal = 14.dp, vertical = 8.dp))
+        // a granted permission reads as done; the button still opens the setting
+        val done = ok == true && action == "Allow"
+        Text(if (done) "Change" else action, color = if (done) Ink.muted else if (enabled) Ink.bg else Ink.faint, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (done || !enabled) Ink.surface2 else c).clickableNoRipple { if (enabled) onClick() }.padding(horizontal = 14.dp, vertical = 8.dp))
     }
 }
 
