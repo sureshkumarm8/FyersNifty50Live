@@ -40,6 +40,13 @@ object SyncWire {
 
     fun tradeClose(loggedAt: Long, closedAt: Long): JsonObject = buildJsonObject { put("loggedAt", loggedAt); put("closedAt", closedAt) }
 
+    /** v1.2 GO_SKIP: trader tapped Skip on today's GO. reason is <= 200 chars or null. */
+    fun goSkip(side: Side, barAt: Long, reason: String? = null): JsonObject = buildJsonObject {
+        put("side", side.name)
+        put("barAt", barAt)
+        if (reason == null) put("reason", JsonNull) else put("reason", reason.take(200))
+    }
+
     fun feed(live: Boolean, lastTickAt: Long?, ticks: Int): JsonObject = buildJsonObject { put("live", live); put("lastTickAt", lastTickAt); put("ticks", ticks) }
 
     fun decision(state: String, title: String): JsonObject = buildJsonObject { put("state", state); put("title", title) }
@@ -54,9 +61,30 @@ object SyncWire {
         put("day", day); put("device", "phone"); put("encoding", "gzip-base64"); put("count", count); put("body", gzipBase64)
     }
 
-    enum class Applied { NONE, GO, TICKET }
+    /**
+     * v1.1 JOURNAL_TRADE: a journal trade saved on the phone, in the fields of the Mac's own manual.jsonl
+     * TRADE row (the Mac writes it as {event:'TRADE', ...data, source:'phone'}).
+     */
+    fun journalTrade(
+        trip: com.nifty50ops.watch.engine.manual.RoundTrip, ex: com.nifty50ops.watch.engine.manual.Excursion,
+        charges: Double?, stop: Double?, feelings: com.nifty50ops.watch.engine.manual.Feelings,
+        setupType: String?, setup: String?, confirmed: Boolean?, exitDriver: String?, exitNote: String?,
+        rules: List<com.nifty50ops.watch.engine.manual.RuleCheck>, lesson: String?, row: String
+    ): JsonObject = buildJsonObject {
+        put("instrument", trip.instrument); put("strike", trip.strike); put("optionType", trip.optionType); put("view", trip.view?.name)
+        put("product", trip.product); put("qty", trip.qty); put("entryTime", trip.entryTime); put("exitTime", trip.exitTime)
+        put("entryPrice", trip.entryPrice); put("exitPrice", trip.exitPrice); put("gross", trip.gross); put("heldSec", trip.heldSec)
+        put("excursion", buildJsonObject { put("spotIn", ex.spotIn); put("spotOut", ex.spotOut); put("mfe", ex.mfe); put("mae", ex.mae); put("samples", ex.samples) })
+        put("charges", charges); put("stop", stop)
+        put("feelings", buildJsonObject { put("before", feelings.before); put("worst", feelings.worst); put("after", feelings.after); put("words", feelings.words) })
+        put("setupType", setupType); put("setup", setup); put("confirmed", confirmed); put("exitDriver", exitDriver); put("exitNote", exitNote)
+        put("rules", kotlinx.serialization.json.buildJsonArray { rules.forEach { r -> add(buildJsonObject { put("rule", r.rule); put("ok", r.ok); put("note", r.note) }) } })
+        put("lesson", lesson); put("row", row.take(2000))
+    }
 
-    /** Merge rules 1–3 for one incoming event. A malformed event is skipped (NONE), never throwing. */
+    enum class Applied { NONE, GO, TICKET, SKIP }
+
+    /** Merge rules 1–3 (+ v1.2 GO_SKIP) for one incoming event. A malformed event is skipped (NONE), never throwing. */
     fun apply(w: Watcher, ev: JsonObject, now: Long): Applied {
         val type = ev["type"]?.jsonPrimitive?.content ?: return Applied.NONE
         val data = ev["data"] as? JsonObject ?: return Applied.NONE
@@ -75,6 +103,10 @@ object SyncWire {
                 if (w.adoptTicket(side, num("entry"), num("stop"), num("target"), long("loggedAt") ?: return Applied.NONE)) Applied.TICKET else Applied.NONE
             }
             "TRADE_CLOSE" -> if (w.closeTicketAt(long("loggedAt") ?: return Applied.NONE)) Applied.TICKET else Applied.NONE
+            "GO_SKIP" -> {
+                val barAt = long("barAt") ?: return Applied.NONE
+                if (w.skipGo(barAt)) Applied.SKIP else Applied.NONE
+            }
             else -> Applied.NONE
         }
     }

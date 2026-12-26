@@ -29,9 +29,12 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     testOptions { unitTests.isReturnDefaultValues = true }
+    // the sync tests replay the shared golden sessions
+    sourceSets.getByName("test").resources.srcDir("../shared/src/commonTest/resources")
 }
 
 dependencies {
+    implementation(project(":shared"))
     val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.15.0")

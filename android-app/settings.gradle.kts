@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Nifty50Watch"
 include(":app")
+include(":shared")

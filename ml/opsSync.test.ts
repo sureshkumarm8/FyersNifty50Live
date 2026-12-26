@@ -152,6 +152,30 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString('en-GB', { timeZone: 
   const repMiss = await vercel('GET', { action: 'report', name: 'journal' }, SECRET);
   check('report GET missing -> null', repMiss.out?.success === true && repMiss.out?.report === null);
 
+  // v1.2: iphone device, GO_SKIP event, agent reports (on their own day, so the seq checks above stay put)
+  const atV12 = Date.parse('2026-12-28T09:31:00+05:30');
+  const skip = (over: any = {}) => ({ ...validGo({ id: 'skip-1', day: '2026-12-28', at: atV12, device: 'iphone', type: 'GO_SKIP', data: { side: 'SHORT', barAt: atV12 - 60_000, reason: 'in a meeting' } }), ...over });
+  const sk = await vercel('POST', { action: 'event' }, SECRET, { event: skip() });
+  check('v1.2 GO_SKIP from iphone accepted', sk.status === 200, JSON.stringify(sk.out));
+  const skGet = await vercel('GET', { action: 'events', day: '2026-12-28' }, SECRET);
+  check('v1.2 GO_SKIP stored with whitelisted data', JSON.stringify(skGet.out?.events?.[0]?.data) === JSON.stringify({ side: 'SHORT', barAt: atV12 - 60_000, reason: 'in a meeting' }));
+  check('v1.2 GO_SKIP bad side rejected', (await vercel('POST', { action: 'event' }, SECRET, { event: skip({ id: 'skip-2', data: { side: 'BUY', barAt: atV12 } }) })).status === 400);
+  check('v1.2 GO_SKIP missing barAt rejected', (await vercel('POST', { action: 'event' }, SECRET, { event: skip({ id: 'skip-3', data: { side: 'LONG' } }) })).status === 400);
+  check('v1.2 GO_SKIP reason > 200 rejected', (await vercel('POST', { action: 'event' }, SECRET, { event: skip({ id: 'skip-4', data: { side: 'LONG', barAt: atV12, reason: 'r'.repeat(201) } }) })).status === 400);
+  for (const name of ['brief', 'go', 'review', 'health', 'paper']) {
+    const r = await vercel('POST', { action: 'report' }, SECRET, { name, day: '2026-12-28', at: atV12, contentType: 'application/json', body: JSON.stringify({ day: '2026-12-28' }) });
+    check(`v1.2 report '${name}' accepted`, r.status === 200 && (await vercel('GET', { action: 'report', name }, SECRET)).out?.report?.name === name);
+  }
+  const ip = await vercel('POST', { action: 'presence' }, SECRET, { device: 'iphone', deviceId: 'ios-1', at: atV12, feed: { live: true, lastTickAt: atV12, ticks: 3 }, decision: null, app: 'ios 0.1' });
+  const pres = await vercel('GET', { action: 'presence' }, SECRET);
+  check('v1.2 iphone presence round trip', ip.status === 200 && pres.out?.iphone?.deviceId === 'ios-1');
+  const tkPhone = await vercel('POST', { action: 'ticks' }, SECRET, { day: '2026-12-28', device: 'phone', encoding: 'gzip-base64', count: 1, body: 'QQ==' });
+  const tkIphone = await vercel('POST', { action: 'ticks' }, SECRET, { day: '2026-12-28', device: 'iphone', encoding: 'gzip-base64', count: 2, body: 'Qg==' });
+  const gPhone = await vercel('GET', { action: 'ticks', day: '2026-12-28' }, SECRET);
+  const gIphone = await vercel('GET', { action: 'ticks', day: '2026-12-28', device: 'iphone' }, SECRET);
+  check('v1.2 ticks: phone and iphone stored apart', tkPhone.status === 200 && tkIphone.status === 200 && gPhone.out?.ticks?.body === 'QQ==' && gIphone.out?.ticks?.body === 'Qg==' && gIphone.out?.ticks?.device === 'iphone');
+  check('v1.2 ticks: unknown device rejected', (await vercel('POST', { action: 'ticks' }, SECRET, { day: '2026-12-28', device: 'ipad', encoding: 'gzip-base64', count: 1, body: 'QQ==' })).status === 400);
+
   // Ticks POST / GET
   const sampleJsonl = '{"t":1,"spot":25800,"oiLadder":null}\n{"t":2,"spot":25805,"oiLadder":null}\n';
   const gzB64 = gzipSync(Buffer.from(sampleJsonl, 'utf8')).toString('base64');

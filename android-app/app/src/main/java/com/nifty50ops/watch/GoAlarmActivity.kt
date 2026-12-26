@@ -37,6 +37,8 @@ import com.nifty50ops.watch.data.Clock
 import com.nifty50ops.watch.data.WatchRepository
 import com.nifty50ops.watch.data.WatchUi
 import com.nifty50ops.watch.engine.DayState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.alpha
 import com.nifty50ops.watch.ui.DecisionHero
 import com.nifty50ops.watch.ui.LevelsGrid
 import com.nifty50ops.watch.ui.theme.Ink
@@ -66,18 +68,28 @@ class GoAlarmActivity : ComponentActivity() {
                         val d = ui.decision
                         if (d != null) {
                             DecisionHero(d, now)
-                            if (d.go != null || d.ticket != null) LevelsGrid(d, now)
+                            // after the window the levels are history: dimmed, so they don't invite a late entry
+                            if (d.go != null || d.ticket != null) Box(Modifier.alpha(if (d.state == DayState.GO || d.state == DayState.IN_TRADE) 1f else 0.35f)) { LevelsGrid(d, now) }
+                            val alreadySkipped = d.go?.let { ui.goSkippedBarAt == it.barAt } == true && d.ticket == null
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (d.state == DayState.GO && d.go != null) {
+                                val go = d.go
+                                if (d.state == DayState.GO && go != null && !alreadySkipped) {
                                     Button(onClick = {
-                                        WatchRepository.logTrade(d.go.side, d.go.entry, d.go.stop, d.go.target)
+                                        WatchRepository.logTrade(go.side, go.entry, go.stop, go.target)
                                         Notifier.stopAlarm(this@GoAlarmActivity); finish()
                                     }, colors = ButtonDefaults.buttonColors(containerColor = Ink.go), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(58.dp)) {
                                         Text("I entered", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                                     }
-                                }
-                                OutlinedButton(onClick = { Notifier.stopAlarm(this@GoAlarmActivity); finish() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(58.dp)) {
-                                    Text(if (d.state == DayState.GO) "Skip" else "OK", color = Ink.text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                    OutlinedButton(onClick = {
+                                        WatchRepository.skipGo()
+                                        Notifier.stopAlarm(this@GoAlarmActivity); finish()
+                                    }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(58.dp)) {
+                                        Text("Skip", color = Ink.text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { Notifier.stopAlarm(this@GoAlarmActivity); finish() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(58.dp)) {
+                                        Text(if (alreadySkipped) "Skipped · OK" else "OK", color = Ink.text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                    }
                                 }
                             }
                             Text("Real orders are placed by you in Paytm Money. This app only reads prices.", color = Ink.faint, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())

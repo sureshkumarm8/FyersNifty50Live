@@ -39,7 +39,8 @@ class Watcher(
     var firstGo: FirstGo? = null; private set
     var shadow: Shadow? = null; private set
     var ticket: TradeTicket? = null; private set
-    @Volatile var goFromRemote = false; private set
+    var goSkippedBarAt: Long? = null; private set
+    @kotlin.concurrent.Volatile var goFromRemote = false; private set
     private var setup = SetupState()
     private var lastQuoteAt = 0L
     private val raised = HashMap<String, Long>()
@@ -75,7 +76,7 @@ class Watcher(
 
     fun resetDay(d: String) {
         day = d; ticks.clear(); bars.clear(); events.clear(); walls = null; firstGo = null; shadow = null; ticket = null
-        setup = SetupState(); lastQuoteAt = 0; raised.clear(); once.clear(); goFromRemote = false
+        setup = SetupState(); lastQuoteAt = 0; raised.clear(); once.clear(); goFromRemote = false; goSkippedBarAt = null
     }
 
     /** Rebuild a day after a restart from the saved ticks (no alerts), then continue live. */
@@ -205,7 +206,7 @@ class Watcher(
         if (!isTradingDay(now)) return
         val m = istMinutes(now)
         val g = firstGo
-        if (g != null && now > g.validUntil && ticket == null && once.add("expired")) {
+        if (g != null && now > g.validUntil && ticket == null && goSkippedBarAt != g.barAt && once.add("expired")) {
             alert(AlertKind.EXPIRED, "GO window closed · no trade today",
                 "Today's GO (${g.side} off ${num(g.wall)}) expired at ${istClock(g.validUntil)}. Skipping it is following the plan.", false, now)
         }
@@ -222,11 +223,12 @@ class Watcher(
         if (t != null) ticks.lastOrNull()?.let { watchTrade(it.spot, now) }
     }
 
-    fun decision(now: Long): DayDecision {
+    /** [go] = the GO to decide on (default today's first GO; a later panel GO from PanelGos). */
+    fun decision(now: Long, go: FirstGo? = firstGo): DayDecision {
         val last = ticks.lastOrNull()
         val t = ticket
         return decide(DecisionInput(
-            now = now, tradingDay = isTradingDay(now), lastTickAt = last?.t, spot = last?.spot, firstGo = firstGo,
+            now = now, tradingDay = isTradingDay(now), lastTickAt = last?.t, spot = last?.spot, firstGo = go,
             ticket = t?.let { TicketView(it.loggedAt, it.side, it.entry, it.stop, it.target, it.closed) }
         ))
     }
@@ -279,6 +281,27 @@ class Watcher(
         if (t.loggedAt != loggedAt) return false  // not our ticket
         t.closed = true
         return true
+    }
+
+    // ---------- v1.2 autonomous agent additions (pure Kotlin) ----------
+
+    /**
+     * Record that the trader skipped today's GO. One choice per GO: rejected if a trade
+     * is already logged or this GO was already skipped.
+     */
+    fun skipGo(barAt: Long? = firstGo?.barAt): Boolean {
+        val g = firstGo ?: return false
+        if (ticket != null) return false
+        if (goSkippedBarAt != null) return false
+        val targetBar = barAt ?: g.barAt
+        if (g.barAt != targetBar) return false
+        goSkippedBarAt = targetBar
+        return true
+    }
+
+    /** Restore a persisted GO skip after process restart. */
+    fun restoreGoSkip(barAt: Long?) {
+        goSkippedBarAt = barAt
     }
 }
 

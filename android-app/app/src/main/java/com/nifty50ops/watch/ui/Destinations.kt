@@ -2,6 +2,11 @@ package com.nifty50ops.watch.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.Dashboard
@@ -11,6 +16,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
@@ -39,14 +45,24 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
     data object AppSettings : Dest("appsettings", "App settings", Icons.Filled.Tune, Group.SYSTEM)
     data object Ready : Dest("ready", "Watch setup", Icons.Filled.NotificationsActive, Group.TRADE)
     data object Login : Dest("login", "Paytm login", Icons.Filled.Login, Group.SYSTEM)
-    data object FromTheMac : Dest("from-mac", "From the Mac", Icons.Filled.Timeline, Group.RESEARCH)
+    /** Native Manual (2026-12-25): the web Manual tab from the phone's own feed. */
+    data object ManualNative : Dest("manual-native", "Manual", Icons.Filled.EditNote, Group.TRADE)
+    /** v1.2 autonomous agent screen: self-check + brief / go / review / health reports. */
+    data object Agent : Dest("agent", "Agent", Icons.Filled.SmartToy, Group.TRADE)
+    /** Trades screen: every trade from Entered to exit, live and in history. */
+    data object Trades : Dest("trades", "Trades", Icons.AutoMirrored.Filled.ReceiptLong, Group.TRADE)
+    /** v1.2 paper twin screen: today's system vs you + 10-session scoreboard. */
+    data object PaperTwin : Dest("paper-twin", "Paper twin", Icons.Filled.Science, Group.TRADE)
+    /** Journal form, reachable from the drawer, Manual, and Trades history. */
+    data object Journal : Dest("journal", "Journal", Icons.AutoMirrored.Filled.MenuBook, Group.TRADE)
+    data object FromTheMac : Dest("from-mac", "From the Mac", Icons.Filled.Computer, Group.RESEARCH)
 
     // web
     class Web(id: String, label: String, icon: ImageVector, group: Group, val view: String, gated: Boolean = false, needsMac: Boolean = false) :
         Dest(id, label, icon, group, gated, needsMac)
 
     companion object {
-        val Manual = Web("manual", "Manual", Icons.Filled.EditNote, Group.TRADE, "manual", needsMac = true)
+        val Manual = Web("manual", "Manual (web)", Icons.Filled.Language, Group.SYSTEM, "manual", needsMac = true)
         val Cockpit = Web("summary", "Cockpit", Icons.Filled.Dashboard, Group.MARKET, "summary", gated = true)
         val Stocks = Web("stocks", "Stocks", Icons.Filled.List, Group.MARKET, "stocks", gated = true)
         val Options = Web("options", "Options", Icons.Filled.CandlestickChart, Group.MARKET, "options", gated = true)
@@ -54,19 +70,19 @@ sealed class Dest(val id: String, val label: String, val icon: ImageVector, val 
         val PreMarket = Web("premarket", "Pre-market", Icons.Filled.WbSunny, Group.RESEARCH, "premarket", gated = true, needsMac = true)
         val Ai = Web("ai", "AI Lab", Icons.Filled.AutoAwesome, Group.RESEARCH, "ai", gated = true)
         val Vision = Web("vision", "Vision", Icons.Filled.Visibility, Group.RESEARCH, "vision", gated = true, needsMac = true)
-        val Paper = Web("paper", "Paper", Icons.Filled.Science, Group.RESEARCH, "paper", gated = true)
+        val Paper = Web("paper", "Paper", Icons.Filled.Assessment, Group.RESEARCH, "paper", gated = true)
         val AutoTrade = Web("autotrade", "AutoTrade", Icons.Filled.Layers, Group.SYSTEM, "autotrade", gated = true, needsMac = true)
-        val Ops = Web("ops", "Nifty50Ops", Icons.Filled.SmartToy, Group.SYSTEM, "ops", needsMac = true)
+        val Ops = Web("ops", "Nifty50Ops", Icons.Filled.Hub, Group.SYSTEM, "ops", needsMac = true)
         val WebSettings = Web("settings", "Web settings", Icons.Filled.Settings, Group.SYSTEM, "settings")
 
         // lazy: Dest's companion is initialised while the Decision/Today objects are still being
         // created, so an eager list held null for them (crash on start, 2026-12-25)
         val all: List<Dest> by lazy { listOf(
-            Decision, Today, Ready, Manual, FromTheMac,
+            Decision, Agent, Trades, PaperTwin, Today, Ready, ManualNative, Journal, FromTheMac,
             Cockpit, Stocks, Options, History,
             PreMarket, Ai, Vision, Paper, Replay,
-            AutoTrade, Ops, WebSettings, AppSettings
+            AutoTrade, Ops, Manual, WebSettings, AppSettings
         ) }
-        fun byId(id: String) = all.firstOrNull { it.id == id } ?: if (id == Login.id) Login else Decision
+        fun byId(id: String) = all.firstOrNull { it.id == id } ?: listOf(Login).firstOrNull { it.id == id } ?: Decision
     }
 }

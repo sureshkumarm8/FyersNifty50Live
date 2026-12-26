@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,12 +53,15 @@ import com.nifty50ops.watch.data.WatchRepository
 import com.nifty50ops.watch.data.WatchUi
 import com.nifty50ops.watch.engine.DayDecision
 import com.nifty50ops.watch.engine.DayState
+import com.nifty50ops.watch.engine.FirstGo
 import com.nifty50ops.watch.engine.Plan
 import com.nifty50ops.watch.engine.Side
 import com.nifty50ops.watch.engine.fmtIn
 import com.nifty50ops.watch.engine.istClock
 import com.nifty50ops.watch.engine.istDayLabel
 import com.nifty50ops.watch.engine.num
+import com.nifty50ops.watch.trades.TradeLog
+import com.nifty50ops.watch.trades.TradeRecord
 import com.nifty50ops.watch.ui.theme.Ink
 import com.nifty50ops.watch.ui.theme.Numbers
 import com.nifty50ops.watch.ui.theme.color
@@ -64,19 +69,38 @@ import com.nifty50ops.watch.ui.theme.color
 private val Card = RoundedCornerShape(20.dp)
 
 @Composable
-fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeScreen(ui: WatchUi, onEntered: () -> Unit, onOpenTrades: () -> Unit = {}, modifier: Modifier = Modifier) {
+    val manual by com.nifty50ops.watch.data.WatchRepository.manual.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (manual.lock?.locked == true) {
+            Column(
+                Modifier.fillMaxWidth().clip(Card)
+                    .background(Ink.stop.copy(alpha = 0.14f))
+                    .border(1.dp, Ink.stop.copy(alpha = 0.7f), Card)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("DAY LOCKED", style = MaterialTheme.typography.labelSmall, color = Ink.stop)
+                Text(manual.lock!!.reason, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Ink.stop)
+            }
+        }
         val d = ui.decision
         if (d != null) {
             DecisionHero(d, ui.now)
             if (d.state == DayState.GO || d.state == DayState.IN_TRADE || (d.state == DayState.MISSED && d.go != null)) LevelsGrid(d, ui.now)
-            ActionRow(d, onEntered)
+            ui.openTrade?.let { OpenTradeBanner(it, onOpenTrades) }
+            ActionRow(d, ui.goSkippedBarAt, onEntered)
         }
+        if (ui.panelGos.isNotEmpty()) PanelGosCard(ui.panelGos, ui.decision, ui.firstGo, ui.goSkippedBarAt, ui.now)
+        manual.routine?.let { r -> com.nifty50ops.watch.ui.manual.RoutineCard(r, manual.hope) { com.nifty50ops.watch.data.WatchRepository.setHope(ctx, it) } }
         PeerChip(ui.peer)
         MarketCard(ui)
+        // the Manual engine's wall map (same card as the Manual screen), under the Nifty card
+        manual.snapshot?.let { com.nifty50ops.watch.ui.manual.WallMapCard(it) }
     }
 }
 
@@ -115,10 +139,11 @@ fun DecisionHero(d: DayDecision, now: Long) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stateWord(d), style = MaterialTheme.typography.displaySmall.copy(fontSize = 44.sp), color = tone)
-                    val sub = if (d.state == DayState.GO && d.go != null) "Act by ${istClock(d.go.validUntil, true)}" else d.title
+                    val go = d.go
+                    val sub = if (d.state == DayState.GO && go != null) "Act by ${istClock(go.validUntil, true)}" else d.title
                     Text(sub, style = MaterialTheme.typography.titleMedium, color = Ink.text)
                 }
-                if (d.state == DayState.GO && d.go != null) CountdownRing(d.go.validUntil - now, Plan.GO_VALID_MS, tone)
+                d.go?.takeIf { d.state == DayState.GO }?.let { CountdownRing(it.validUntil - now, Plan.GO_VALID_MS, tone) }
             }
             Spacer(Modifier.height(4.dp))
             heroLines(d).forEach { line ->
@@ -191,14 +216,61 @@ fun LevelsGrid(d: DayDecision, now: Long) {
 }
 
 @Composable
-fun ActionRow(d: DayDecision, onEntered: () -> Unit) {
-    when (d.state) {
-        DayState.GO -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun OpenTradeBanner(trade: TradeRecord, onClick: () -> Unit) {
+    val livePts = trade.livePts
+    val color = when {
+        livePts == null -> Ink.done
+        livePts > 0 -> Ink.go
+        livePts < 0 -> Ink.stop
+        else -> Ink.text
+    }
+    val ptsLabel = livePts?.let { "${TradeLog.signed(it)} pts" } ?: "live"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "Open trade · $ptsLabel · ${trade.heldMin} min",
+            style = Numbers.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            color = color,
+            modifier = Modifier.weight(1f)
+        )
+        Text("View →", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Ink.text)
+    }
+}
+
+@Composable
+fun ActionRow(d: DayDecision, goSkippedBarAt: Long? = null, onEntered: () -> Unit) {
+    val skipped = d.go?.let { goSkippedBarAt == it.barAt } == true && d.ticket == null
+    when {
+        skipped -> {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(Ink.surface2)
+                    .border(1.dp, Ink.done.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .padding(14.dp)
+            ) {
+                Text("Skipped · following the plan", color = Ink.done, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("One choice per GO. Recorded for today's paper twin.", color = Ink.muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        d.state == DayState.GO -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onEntered, colors = ButtonDefaults.buttonColors(containerColor = Ink.go), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(54.dp)) {
                 Text("I entered", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
+            OutlinedButton(onClick = { WatchRepository.skipGo() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(54.dp)) {
+                Text("Skip", color = Ink.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
         }
-        DayState.IN_TRADE -> OutlinedButton(onClick = { WatchRepository.closeTrade() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(50.dp)) {
+        d.state == DayState.IN_TRADE -> OutlinedButton(onClick = { WatchRepository.closeTrade() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(50.dp)) {
             Text("I'm out · close the trade", color = Ink.text, fontWeight = FontWeight.SemiBold)
         }
         else -> {}
@@ -329,5 +401,25 @@ fun PeerChip(peer: com.nifty50ops.watch.data.PeerStatus?, modifier: Modifier = M
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(8.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+    }
+}
+
+/** Every GO the Manual panel gave today, for the record: only the first GO is the plan's trade. */
+@Composable
+private fun PanelGosCard(gos: List<FirstGo>, d: DayDecision?, first: FirstGo?, skippedBarAt: Long?, now: Long) {
+    Column(Modifier.fillMaxWidth().clip(Card).background(Ink.surface).border(1.dp, Ink.line, Card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("PANEL GO SIGNALS TODAY · ${gos.size}", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+        Text("Only the first GO is the plan's trade. Later ones are for the record: don't take them.", style = MaterialTheme.typography.bodySmall, color = Ink.faint)
+        gos.asReversed().forEach { g ->
+            val liveNow = d?.state == DayState.GO && d.go?.barAt == g.barAt && d.ticket == null && skippedBarAt != g.barAt
+            val isFirst = first?.barAt == g.barAt
+            val status = com.nifty50ops.watch.engine.manual.PanelGos.status(g, first, d, skippedBarAt, now)
+            val color = if (g.side == Side.LONG) Ink.go else Ink.stop
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (liveNow) color.copy(alpha = 0.14f) else Ink.surface2).padding(12.dp)) {
+                Text("${istClock(g.confirmedAt)}  ${g.side} off ${fmtIn(g.wall)}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = if (isFirst) color else color.copy(alpha = 0.55f))
+                Text(status, style = MaterialTheme.typography.labelSmall, color = if (liveNow) color else Ink.faint)
+                Text("entry ${fmtIn(g.entry)} · stop ${fmtIn(g.stop)} · target ${fmtIn(g.target)} · chase limit ${fmtIn(g.chaseLimit)}", style = MaterialTheme.typography.bodySmall, color = Ink.text.copy(alpha = if (liveNow) 0.9f else 0.5f))
+            }
+        }
     }
 }

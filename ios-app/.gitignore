@@ -1,0 +1,4 @@
+NiftyWatch.xcodeproj/
+build/
+DerivedData/
+*.xcuserstate

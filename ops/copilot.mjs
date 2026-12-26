@@ -25,7 +25,9 @@
 
 import { gunzipSync } from 'node:zlib';
 import { appendJournal, readJournal, writeJournalFile } from './journal.mjs';
-import { istDateStr, istMinutes, istTimeStr, hhmm, isTradingDay } from './time.mjs';
+import { istDateStr, istMinutes, istTimeStr, hhmm, isTradingDay, nseHolidays, journalRoots } from './time.mjs';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { wallContext } from '../services/oiWalls.ts';
 import { buildPulse } from '../services/marketPulse.ts';
 import {
@@ -33,6 +35,7 @@ import {
   toMinuteBars, trailLevel
 } from '../services/wallSetup.ts';
 import { decide, decisionText, goBlockers, makeFirstGo, TIME_EXIT_MS, GO_UNTIL_MIN, GO_VALID_MS } from '../services/dayDecision.ts';
+import { buildBrief, buildGo, buildHealth, buildPaper, buildReview, lastTradingDayOfWeek } from './agentReports.mjs';
 
 export const COPILOT_TIMES = Object.freeze({
   morningFrom: hhmm(8, 45),
@@ -43,7 +46,8 @@ export const COPILOT_TIMES = Object.freeze({
   signalUntil: hhmm(14, 45),
   shadowExit: hhmm(15, 0),
   close: hhmm(15, 30),
-  eod: hhmm(15, 40)
+  eod: hhmm(15, 40),
+  brief: hhmm(8, 55)
 });
 
 const MAX_ALERTS = 200;
@@ -94,6 +98,36 @@ export function wallsAt(ticks, t, spot) {
   return { floor: w.floor, floorOIChangePct: w.floorOIChangePct, ceiling: w.ceiling, ceilingOIChangePct: w.ceilingOIChangePct };
 }
 
+/** Journal days (YYYY-MM-DD folders in every journal root) up to and including `upTo`, oldest first. */
+export function recordedDays(upTo) {
+  const days = new Set();
+  for (const root of journalRoots()) {
+    if (!existsSync(root)) continue;
+    for (const f of readdirSync(root)) if (/^\d{4}-\d{2}-\d{2}$/.test(f) && f <= upTo) days.add(f);
+  }
+  return [...days].sort();
+}
+
+/** Yesterday's close: the last tick of the most recent recorded day before `day`. */
+export function previousClose(day) {
+  for (const d of recordedDays(day).filter(x => x < day).reverse().slice(0, 7)) {
+    try {
+      const ticks = readJournal('ticks', { date: d, limit: 0 });
+      const last = [...ticks].reverse().find(r => Number.isFinite(r?.spot));
+      if (last) return last.spot;
+    } catch { /* try the day before */ }
+  }
+  return null;
+}
+
+/** Every recorded day + the first GO of each (scripts/lib/wallReplay.ts, the CLI's own numbers). */
+export async function loadReplayForHealth() {
+  const lib = await import('../scripts/lib/wallReplay.ts');
+  const dayTicks = lib.loadReplayDays();
+  const rows = lib.analyzeReplay(dayTicks);
+  return { dayTicks, firstGos: lib.firstGoPerDay(rows), replayDays: Object.keys(dayTicks).length };
+}
+
 export function createCopilot({
   journal = appendJournal,
   read = readJournal,
@@ -101,7 +135,14 @@ export function createCopilot({
   now = () => Date.now(),
   params = DEFAULT_SETUP_PARAMS,
   push = () => {},
-  sync = NOOP_SYNC
+  sync = NOOP_SYNC,
+  // v1.2 agent reports. `word` rewords a deterministic text with the model (null = deterministic only);
+  // `readDay` reads a journal stream of another day; `replay` loads every recorded day for the weekly
+  // health report; `prevClose` is yesterday's last price.
+  word = null,
+  readDay = (stream, date) => read(stream, { date, limit: 0 }),
+  replay = loadReplayForHealth,
+  prevClose = previousClose
 } = {}) {
   let day = null;
   let ticks = [];
@@ -230,6 +271,7 @@ export function createCopilot({
           }
           postGoEvent(firstGo);
           raiseGoPush(firstGo);
+          postGoReport(firstGo, p);
         }
       }
     }
@@ -315,6 +357,20 @@ export function createCopilot({
     })).catch(() => {});
   }
 
+  /**
+   * v1.2 `go` report: why today's GO fired and what kills it, posted once a day right after the GO
+   * (local or adopted). Deterministic (no model on the alarm path) and never awaited by the GO path.
+   */
+  function postGoReport(go, plan = null) {
+    if (!go || done.has('report-go')) return;
+    done.add('report-go');
+    try { journal('copilot', { event: 'CHECK_DONE', check: 'report-go' }); } catch { /* ignore */ }
+    Promise.resolve().then(() => {
+      const body = buildGo({ day, at: now(), go, plan });
+      return sync.postReport('go', 'application/json', JSON.stringify(body), day);
+    }).catch(() => {});
+  }
+
   /** Apply remote sync events in seq order (SYNC_PROTOCOL.md merge rules). */
   function applyRemote(incoming) {
     if (!Array.isArray(incoming) || !incoming.length) return;
@@ -347,6 +403,7 @@ export function createCopilot({
         }
         syncOutcome();
         raiseGoPush(firstGo);
+        postGoReport(firstGo);
       } else if (ev.type === 'TRADE_OPEN') {
         const td = ev.data;
         if (!td || (td.side !== 'LONG' && td.side !== 'SHORT') || !Number.isFinite(td.loggedAt)) continue;
@@ -366,6 +423,16 @@ export function createCopilot({
           } catch { /* ignore */ }
         }
         refreshWatched();
+      } else if (ev.type === 'JOURNAL_TRADE') {
+        // v1.1: a journal trade saved on the phone becomes a TRADE row in the journal of record
+        // (the same fields the Mac's Manual tab writes), once per entry time
+        const td = ev.data;
+        if (!td || typeof td.entryTime !== 'string') continue;
+        let rows = [];
+        try { rows = read('manual', { date: day, limit: 0 }); } catch { /* ignore */ }
+        if (!rows.some(r => r.event === 'TRADE' && r.entryTime === td.entryTime && r.source === 'phone')) {
+          try { journal('manual', { event: 'TRADE', ...td, source: 'phone' }); } catch { /* ignore */ }
+        }
       } else if (ev.type === 'TRADE_CLOSE') {
         const td = ev.data;
         if (!td || !Number.isFinite(td.loggedAt) || !Number.isFinite(td.closedAt)) continue;
@@ -382,6 +449,24 @@ export function createCopilot({
           } catch { /* ignore */ }
         }
         refreshWatched();
+      } else if (ev.type === 'GO_SKIP') {
+        // v1.2: the trader tapped Skip on today's GO (phone or iPhone)
+        const sk = ev.data;
+        if (!sk || (sk.side !== 'LONG' && sk.side !== 'SHORT') || !Number.isFinite(sk.barAt)) continue;
+        let rows = [];
+        try { rows = read('manual', { date: day, limit: 0 }); } catch { /* ignore */ }
+        // Write once per barAt (idempotent, same style as JOURNAL_TRADE)
+        if (!rows.some(r => r.event === 'SKIP' && r.barAt === sk.barAt && r.side === sk.side)) {
+          try {
+            journal('manual', {
+              event: 'SKIP',
+              side: sk.side,
+              barAt: sk.barAt,
+              reason: sk.reason ?? null,
+              source: ev.device === 'iphone' ? 'iphone' : 'phone'
+            });
+          } catch { /* ignore */ }
+        }
       }
     }
   }
@@ -593,6 +678,38 @@ export function createCopilot({
         }
       });
     }
+    // --- v1.2 agent reports (SYNC_PROTOCOL.md): best-effort, a failure never touches the watcher ---
+    const postAgentReport = (name, body) => Promise.resolve(sync.postReport(name, 'application/json', JSON.stringify(body), d)).catch(() => false);
+    const rowsOf = (stream, date) => { try { return readDay(stream, date) || []; } catch { return []; } };
+    if (m >= COPILOT_TIMES.brief && m < COPILOT_TIMES.close) {
+      // wait for the morning plan (the autopilot starts 08:45) until 09:10, then brief without it
+      const plan = premarketRows ? [...premarketRows].reverse().find(r => Number.isFinite(r?.expectedSupport)) ?? null : null;
+      if (plan || m >= hhmm(9, 10)) {
+        await once('report-brief', async () => {
+          const body = await buildBrief({ day: d, at: t, plan, prevClose: prevClose(d), word });
+          await postAgentReport('brief', body);
+        });
+      }
+    }
+    if (m >= COPILOT_TIMES.eod) {
+      await once('report-review', async () => {
+        const review = await buildReview({ day: d, at: t, go: firstGo, manualRows: rowsOf('manual', d), copilotRows: rowsOf('copilot', d), word });
+        await postAgentReport('review', review);
+        const sessions = recordedDays(d).slice(-60).map(day => ({ day, copilotRows: rowsOf('copilot', day), manualRows: rowsOf('manual', day) }));
+        await postAgentReport('paper', buildPaper({ day: d, at: t, sessions }));
+      });
+      if (lastTradingDayOfWeek(d, isTradingDay)) {
+        await once('report-health', async () => {
+          // replaying every recorded day takes seconds: run it after the clock returns
+          setTimeout(() => {
+            Promise.resolve(replay()).then(r => {
+              if (!r) return null;
+              return postAgentReport('health', buildHealth({ day: d, at: now(), dayTicks: r.dayTicks, holidays: nseHolidays(), firstGos: r.firstGos, replayDays: r.replayDays }));
+            }).catch(err => console.warn('[Ops] health report:', err.message));
+          }, 0)?.unref?.();
+        });
+      }
+    }
     // --- Device sync (best-effort, never blocks the watcher) ---
     if (m >= COPILOT_TIMES.morningFrom && premarketRows) {
       const plan = [...premarketRows].reverse().find(r => Number.isFinite(r?.expectedSupport));
@@ -628,14 +745,17 @@ export function createCopilot({
         await Promise.resolve(sync.postReport('journal', 'application/json', JSON.stringify(trades), d)).catch(() => {});
       });
     }
-    if (m >= hhmm(15, 45) && !done.has('sync-phone-ticks')) {
-      const res = await Promise.resolve(sync.getTicks(d)).catch(() => null);
+    // each phone's own tick record (Android → ticks-phone.jsonl, iPhone → ticks-iphone.jsonl)
+    for (const device of ['phone', 'iphone']) {
+      const check = device === 'phone' ? 'sync-phone-ticks' : 'sync-iphone-ticks';
+      if (m < hhmm(15, 45) || done.has(check)) continue;
+      const res = await Promise.resolve(sync.getTicks(d, device)).catch(() => null);
       if (res && res.encoding === 'gzip-base64' && typeof res.body === 'string') {
         try {
           const jsonl = gunzipSync(Buffer.from(res.body, 'base64')).toString('utf8');
-          writeFile('ticks-phone.jsonl', jsonl, d);
-          done.add('sync-phone-ticks');
-          try { journal('copilot', { event: 'CHECK_DONE', check: 'sync-phone-ticks' }); } catch { /* ignore */ }
+          writeFile(`ticks-${device}.jsonl`, jsonl, d);
+          done.add(check);
+          try { journal('copilot', { event: 'CHECK_DONE', check }); } catch { /* ignore */ }
         } catch { /* retry on next tickClock if corrupt */ }
       }
     }
@@ -776,7 +896,12 @@ const syncProxy = {
 };
 
 /** The server process's single co-pilot. */
+/** How the server's co-pilot rewords report texts (ops/routes.mjs wires the model; null = deterministic). */
+let wordSink = null;
+export function setCopilotWord(fn) { wordSink = typeof fn === 'function' ? fn : null; }
+
 export const copilot = createCopilot({
   push: (...args) => { try { pushSink(...args); } catch (err) { console.warn('[Ops] push:', err.message); } },
-  sync: syncProxy
+  sync: syncProxy,
+  word: (...a) => (wordSink ? wordSink(...a) : Promise.resolve(a[2]))
 });

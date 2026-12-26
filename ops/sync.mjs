@@ -26,7 +26,7 @@ export function createSync({
   let lastPollAt = null;
   let lastError = null;
   let lastErrorLoggedAt = -Infinity;
-  let peer = { phone: null, serverNow: null, fetchedAt: null };
+  let peer = { phone: null, iphone: null, serverNow: null, fetchedAt: null };
 
   const cfg = () => ({
     base: String(env.OPS_REMOTE_URL || DEFAULT_URL).replace(/\/+$/, ''),
@@ -150,9 +150,9 @@ export function createSync({
     try {
       const j = await call('presence', 'GET');
       const serverNow = Number.isFinite(j.serverNow) ? j.serverNow : now();
-      peer = { phone: j.phone ?? null, serverNow, fetchedAt: now() };
+      peer = { phone: j.phone ?? null, iphone: j.iphone ?? null, serverNow, fetchedAt: now() };
       lastError = null;
-      return { mac: j.mac ?? null, phone: j.phone ?? null, serverNow };
+      return { mac: j.mac ?? null, phone: j.phone ?? null, iphone: j.iphone ?? null, serverNow };
     } catch (err) {
       fail('getPresence', err, c.key);
       return null;
@@ -172,11 +172,11 @@ export function createSync({
     }
   }
 
-  async function getTicks(day = istDateStr(now())) {
+  async function getTicks(day = istDateStr(now()), device = 'phone') {
     const c = cfg();
     if (!c.key) return null;
     try {
-      const j = await call(`ticks&day=${encodeURIComponent(day)}`, 'GET');
+      const j = await call(`ticks&day=${encodeURIComponent(day)}&device=${device === 'iphone' ? 'iphone' : 'phone'}`, 'GET');
       lastError = null;
       return j.ticks ?? null;
     } catch (err) {
@@ -188,15 +188,16 @@ export function createSync({
   function status() {
     const c = cfg();
     const t = now();
-    const phone = peer.phone;
     const estServerNow = peer.serverNow !== null && peer.fetchedAt !== null ? peer.serverNow + (t - peer.fetchedAt) : t;
-    const live = Boolean(phone && phone.feed?.live && Number.isFinite(phone.at) && (estServerNow - phone.at) <= PRESENCE_LIVE_MS);
+    // v1.2: the Android phone and the iPhone report presence separately; each is live within 90 s
+    const withLive = p => (p ? { ...p, live: Boolean(p.feed?.live && Number.isFinite(p.at) && (estServerNow - p.at) <= PRESENCE_LIVE_MS) } : null);
     return {
       configured: Boolean(c.key),
       deviceId,
       lastPollAt,
       lastError,
-      phone: phone ? { ...phone, live } : null,
+      phone: withLive(peer.phone),
+      iphone: withLive(peer.iphone),
       serverNow: peer.serverNow
     };
   }

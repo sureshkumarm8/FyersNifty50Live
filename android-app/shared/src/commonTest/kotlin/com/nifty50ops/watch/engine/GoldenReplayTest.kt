@@ -11,23 +11,22 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import java.util.zip.GZIPInputStream
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 /**
  * The Kotlin engine must reproduce the TypeScript co-pilot exactly on recorded days.
  * Data: scripts/exportAndroidGolden.ts (run from the repo root after any rule change).
  */
 class GoldenReplayTest {
-    private fun res(name: String) = javaClass.getResourceAsStream("/golden/$name") ?: error("missing golden/$name - run scripts/exportAndroidGolden.ts")
+    private fun res(name: String) = readGolden("golden/$name")
     private val JsonElement?.d: Double? get() = if (this == null || this is JsonNull) null else jsonPrimitive.doubleOrNull
     private val JsonElement?.l: Long? get() = if (this == null || this is JsonNull) null else jsonPrimitive.longOrNull
     private val JsonElement?.s: String? get() = if (this == null || this is JsonNull) null else jsonPrimitive.content
 
     private fun loadTicks(day: String): List<Tick> =
-        GZIPInputStream(res("$day.ticks.jsonl.gz")).bufferedReader().readLines().filter { it.isNotBlank() }.map {
+        res("$day.ticks.jsonl").lines().filter { it.isNotBlank() }.map {
             val o = Json.parseToJsonElement(it).jsonObject
             Tick(o["t"].l!!, o["spot"].d!!, o["oiLadder"].s, o["open"].d, o["adv"].d, o["dec"].d)
         }
@@ -35,7 +34,7 @@ class GoldenReplayTest {
     private fun same(a: Double?, b: Double?) = (a == null && b == null) || (a != null && b != null && Math.abs(a - b) < 1e-9)
 
     private fun replayDay(day: String): List<String> {
-        val exp = Json.parseToJsonElement(res("$day.expected.json").bufferedReader().readText()).jsonObject
+        val exp = Json.parseToJsonElement(res("$day.expected.json")).jsonObject
         val w = Watcher()
         val timeline = ArrayList<Pair<String, String>>()
         val timelineAt = ArrayList<Long>()
@@ -103,9 +102,9 @@ class GoldenReplayTest {
 
     @Test
     fun everyRecordedDayMatchesTheTypeScriptCopilot() {
-        val days = Json.parseToJsonElement(res("index.json").bufferedReader().readText()).jsonArray.map { it.jsonPrimitive.content }
-        assertTrue("no golden days", days.isNotEmpty())
+        val days = Json.parseToJsonElement(res("index.json")).jsonArray.map { it.jsonPrimitive.content }
+        assertTrue(days.isNotEmpty(), "no golden days")
         val all = days.flatMap { d -> replayDay(d).map { "$d: $it" } }
-        assertEquals("mismatches:\n" + all.joinToString("\n"), 0, all.size)
+        assertEquals(0, all.size, "mismatches:\n" + all.joinToString("\n"))
     }
 }

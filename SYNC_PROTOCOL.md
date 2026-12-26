@@ -47,7 +47,7 @@ interface Event {
   at: number;          // epoch ms (sender's exchange-synced clock)
   device: Device;
   deviceId: string;    // stable per install (phone: random UUID saved once; mac: 'mac-' + hostname)
-  type: 'GO' | 'TRADE_OPEN' | 'TRADE_CLOSE';
+  type: 'GO' | 'TRADE_OPEN' | 'TRADE_CLOSE' | 'JOURNAL_TRADE'; // JOURNAL_TRADE: v1.1
   data: GoData | TradeOpenData | TradeCloseData;
 }
 interface GoData { side: 'LONG'|'SHORT'; wall: number; entry: number; stop: number; target: number; barAt: number }
@@ -75,6 +75,36 @@ with `name ∈ { 'premarket', 'eod', 'journal' }`, `body` ≤ 200 KB → `SET op
 (`body` = base64 of gzip of the JSONL, same fields as `~/TradingJournal/<day>/ticks.jsonl`:
 `{t, spot, oiLadder, open?, adv?, dec?}` one per line), `body` ≤ 900 KB → `SET ops:ticks:phone:<day> <json> EX 7 days`.
 `GET ?action=ticks&day=<day>` → `{ success, ticks: {day, device, encoding, count, body} | null }`.
+
+### v1.1 — `JOURNAL_TRADE` (2026-12-25)
+A journal trade saved on the phone (Kite executed lines + the review form). `data` has the fields of
+the Mac's own `manual.jsonl` TRADE row: `instrument, strike, optionType, view (LONG|SHORT|null),
+product, qty, entryTime, exitTime (HH:MM:SS), entryPrice, exitPrice, gross, heldSec, excursion
+{spotIn, spotOut, mfe, mae, samples}, charges, stop, feelings {before, worst, after (1–5|null), words},
+setupType, setup, confirmed, exitDriver, exitNote, rules [{rule, ok, note}], lesson, row` (row = the
+scalping-journal markdown line, ≤ 2000 chars). The server validates and keeps only these keys; the
+event body stays ≤ 4 KB.
+The Mac writes it once (per entry time) as `{event:'TRADE', ...data, source:'phone'}` in
+`manual.jsonl`, so its trade history (`manualRecord`) and the `journal` report include it. The phone
+ignores JOURNAL_TRADE events from other devices (the Mac's trades reach it through the report).
+
+### v1.2 — the autonomous agent (2026-12-25)
+- **Devices:** `device ∈ { 'mac', 'phone', 'iphone' }` for events and presence. `GET ?action=presence`
+  also returns `iphone`. The Android app keeps `phone`.
+- **Ticks:** `POST ?action=ticks` accepts `device: 'phone' | 'iphone'` → `ops:ticks:<device>:<day>`;
+  `GET ?action=ticks&day=<day>&device=<phone|iphone>` (default `phone`). The Mac writes `ticks-<device>.jsonl`.
+- **`GO_SKIP` event:** the trader tapped **Skip** on today's GO. `data = { side, barAt, reason: string ≤ 200 | null }`
+  (`barAt` = the GO's bar time, so it pairs with the GO event). The Mac writes `{event:'SKIP', side, barAt,
+  reason, source}` once per `barAt` to `manual.jsonl`; a skip counts as discipline kept.
+- **New report names:** `brief`, `go`, `review`, `health`, `paper` (same POST/GET as section 3).
+  - `brief` (Mac, ~08:55): `application/json` `{ day, at, lines: string[3], facts: object, worded: 'model'|'fallback' }`.
+  - `go` (Mac, within ~30 s of the first GO): `application/json` `{ day, at, barAt, side, why: string, killers: string[], facts: object, worded }`.
+  - `review` (Mac, ~15:40): `application/json` `{ day, at, text: string, rulesKept: string[], rulesBroken: string[], paper: object|null, you: object|null, facts: object, worded }`.
+  - `health` (Mac, weekly, Saturday): `application/json` `{ day, at, hygiene: [{day, issue}], replay: { days, firstGo: {n, wins, pts} }, drift: { last10: {n, wins, pts}, alarm: boolean, text }, suggestions: string[] }`.
+  - `paper` (Mac, ~15:40): `application/json` `{ day, at, sessions: [{ day, go: {side, barAt, entry, stop, target} | null, result: 'TARGET'|'STOP'|'TIME'|'OPEN'|null, pts: number|null, you: 'ENTERED'|'SKIPPED'|'NONE' }] }` (newest first, ≤ 60).
+  Every number in a model-worded text must appear in that report's `facts`; otherwise the deterministic
+  fallback text is used (`worded: 'fallback'`). No report contains advice to change parameters except
+  `health.suggestions`, which are text only and are never applied automatically.
 
 ## Merge rules (identical on both devices)
 Apply events in `seq` order; ignore events whose `deviceId` is your own; ignore an `id` already applied

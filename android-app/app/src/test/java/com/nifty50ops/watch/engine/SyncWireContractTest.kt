@@ -47,6 +47,19 @@ class SyncWireContractTest {
                 add(SyncWire.event("TRADE_OPEN", SyncWire.tradeOpen(Side.SHORT, 25390.6, 25405.0, 25360.6, ist("09:58:30")), ist("09:58:31"), dev, rnd))
                 add(SyncWire.event("TRADE_OPEN", SyncWire.tradeOpen(Side.LONG, null, null, null, ist("11:00:00")), ist("11:00:01"), dev, rnd))
                 add(SyncWire.event("TRADE_CLOSE", SyncWire.tradeClose(ist("11:00:00"), ist("11:20:00")), ist("11:20:01"), dev, rnd))
+                // v1.2: GO_SKIP events (null reason and explicit reason)
+                add(SyncWire.event("GO_SKIP", SyncWire.goSkip(Side.SHORT, ist("09:56:00"), null), ist("09:58:00"), dev, rnd))
+                add(SyncWire.event("GO_SKIP", SyncWire.goSkip(Side.LONG, ist("10:05:00"), "late fill risk"), ist("10:06:10"), dev, rnd))
+                // v1.1: a journal trade built exactly as the phone's journal screen does (engine + SyncWire)
+                run {
+                    val E = com.nifty50ops.watch.engine.manual.ManualEngine
+                    val trip = E.pairRoundTrips(E.parseExecutedOrders("09:46:58 SELL NIFTY 1st w DEC 25750 PE NFO MIS 65 / 65 226.90 COMPLETE\n09:38:10 BUY NIFTY 1st w DEC 25750 PE NFO MIS 65 / 65 213.30 COMPLETE")).first()
+                    val ex = com.nifty50ops.watch.engine.manual.Excursion(25772.0, 25735.0, 41.5, -3.2, 18)
+                    val rules = E.scoreRules(trip, 1, 25800.0, 25772.0, true)
+                    val feel = com.nifty50ops.watch.engine.manual.Feelings(2, 3, 2, "calm")
+                    val row = E.journalRow("2026-12-24", 1, trip, ex, com.nifty50ops.watch.engine.manual.JournalOpts(81.23, "Fade the ceiling", 25800.0, "PLAN", E.rulesText(rules), "give the stop a number", feel))
+                    add(SyncWire.event("JOURNAL_TRADE", SyncWire.journalTrade(trip, ex, 81.23, 25800.0, feel, "FADE", "Fade the ceiling", true, "PLAN", null, rules, "give the stop a number", row), ist("11:30:00"), dev, rnd))
+                }
             })
             put("presence", buildJsonArray {
                 add(SyncWire.presence(dev, at, SyncWire.feed(true, at - 4_000, 120), SyncWire.decision("WAITING", "No GO yet · nothing to do")))
@@ -79,5 +92,48 @@ class SyncWireContractTest {
         assertEquals("Mac TRADE_OPEN adopted", SyncWire.Applied.TICKET, results[1])
         assertEquals("Mac TRADE_CLOSE closes it", SyncWire.Applied.TICKET, results[2])
         assertTrue("ticket closed", w.ticket!!.closed)
+    }
+
+    @Test
+    fun goSkipContractShape_andReasonClamping() {
+        val barAt = ist("09:56:00")
+        val withNull = SyncWire.goSkip(Side.SHORT, barAt, null)
+        assertEquals("SHORT", withNull["side"]!!.jsonPrimitive.content)
+        assertEquals(barAt, withNull["barAt"]!!.jsonPrimitive.longOrNull)
+        assertTrue(withNull["reason"] is JsonNull)
+
+        val longReason = "x".repeat(250)
+        val clamped = SyncWire.goSkip(Side.LONG, barAt, longReason)
+        assertEquals("LONG", clamped["side"]!!.jsonPrimitive.content)
+        assertEquals(200, clamped["reason"]!!.jsonPrimitive.content.length)
+
+        val ev = SyncWire.event("GO_SKIP", withNull, ist("09:57:30"), "phone-test", Random(1))
+        assertEquals("GO_SKIP", ev["type"]!!.jsonPrimitive.content)
+        assertEquals(1, ev["v"]!!.jsonPrimitive.content.toInt())
+        assertEquals("phone", ev["device"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun iphoneBridgeShapesMatchContract() {
+        val barAt = ist("09:56:00")
+        val now = ist("09:57:05")
+        val bridge = com.nifty50ops.watch.bridge.SyncBridge
+        val goData = bridge.goDataJson(Side.SHORT, 25400.0, 25390.6, 25405.0, 25360.6, barAt)
+        val goEv = Json.parseToJsonElement(bridge.eventJson("GO", goData, now, "iphone", "ios-contract")).jsonObject
+        assertEquals("iphone", goEv["device"]!!.jsonPrimitive.content)
+        assertEquals(1, goEv["v"]!!.jsonPrimitive.content.toInt())
+        assertEquals("2026-12-24", goEv["day"]!!.jsonPrimitive.content)
+        assertTrue(goEv["id"]!!.jsonPrimitive.content.startsWith("$now-iphone-"))
+
+        val feed = bridge.feedJson(true, now - 4_000, 50)
+        val presence = Json.parseToJsonElement(bridge.presenceJson("iphone", "ios-contract", now, feed, null, "ios")).jsonObject
+        assertEquals("iphone", presence["device"]!!.jsonPrimitive.content)
+        assertEquals("ios", presence["app"]!!.jsonPrimitive.content)
+        assertTrue(presence["decision"] is JsonNull)
+
+        // v1.2: the iPhone's ticks are stored apart from the Android phone's (ops:ticks:iphone:<day>)
+        val ticks = Json.parseToJsonElement(bridge.ticksJson("2026-12-24", 1, "H4sI")).jsonObject
+        assertEquals("iphone", ticks["device"]!!.jsonPrimitive.content)
+        assertEquals("gzip-base64", ticks["encoding"]!!.jsonPrimitive.content)
     }
 }

@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nifty50ops.watch.data.Prefs
 import com.nifty50ops.watch.data.Sync
+import com.nifty50ops.watch.data.TickStore
 import com.nifty50ops.watch.data.WatchRepository
 import com.nifty50ops.watch.data.WatchUi
 import com.nifty50ops.watch.engine.DayState
@@ -89,27 +90,51 @@ import androidx.compose.material.icons.filled.VisibilityOff
 /** The app: navigation drawer (all screens), top bar, content, alert banner. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppShell(startDest: String? = null) {
+fun AppShell(startDest: String? = null, deepLink: String? = null, onDeepLinkConsumed: () -> Unit = {}) {
     val ctx = LocalContext.current
     val ui by WatchRepository.ui.collectAsState()
+    val tradesUi by WatchRepository.trades.collectAsState()
     val settings by Prefs.settings.collectAsState()
     var destId by rememberSaveable { mutableStateOf(startDest ?: Dest.Decision.id) }
+    var prevDestId by rememberSaveable { mutableStateOf(Dest.Decision.id) }
+    var journalDay by rememberSaveable { mutableStateOf<String?>(null) }
+    var journalStop by rememberSaveable { mutableStateOf<Double?>(null) }
+    fun navigate(to: String, clearJournalOverride: Boolean = true) {
+        if (to != destId) {
+            if (to == Dest.Journal.id) prevDestId = destId
+            else if (clearJournalOverride) { journalDay = null; journalStop = null }
+            destId = to
+        }
+    }
+    LaunchedEffect(deepLink) {
+        if (!deepLink.isNullOrBlank()) {
+            navigate(deepLink)
+            onDeepLinkConsumed()
+        }
+    }
     val dest = Dest.byId(destId)
     var entering by remember { mutableStateOf(false) }
     var unlockedUntil by remember { mutableLongStateOf(0L) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val web = remember { WebHost(ctx) }
+    // the WebView is created only when a web screen is first opened (it slowed every cold start)
+    val web = remember { lazy { WebHost(ctx) } }
 
     val focusActive = settings.focusMode && Focus.locks(ui.decision) && System.currentTimeMillis() > unlockedUntil
     BackHandler(enabled = drawer.isOpen || dest != Dest.Decision) {
-        if (drawer.isOpen) scope.launch { drawer.close() } else destId = Dest.Decision.id
+        if (drawer.isOpen) scope.launch { drawer.close() }
+        else if (dest == Dest.Journal) {
+            journalDay = null; journalStop = null
+            destId = prevDestId
+        } else {
+            destId = Dest.Decision.id
+        }
     }
 
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
-            DrawerContent(ui, dest, focusActive) { d -> destId = d.id; scope.launch { drawer.close() } }
+            DrawerContent(ui, dest, focusActive) { d -> navigate(d.id); scope.launch { drawer.close() } }
         }
     ) {
         Scaffold(containerColor = Ink.bg, topBar = { TopBar(ui, dest) { scope.launch { drawer.open() } } }) { pad ->
@@ -117,14 +142,45 @@ fun AppShell(startDest: String? = null) {
                 val gate = dest.gated && focusActive
                 when {
                     gate -> FocusGate(ui.decision!!, dest.label, onBack = { destId = Dest.Decision.id }, onUnlock = { unlockedUntil = System.currentTimeMillis() + Focus.UNLOCK_MS })
-                    dest == Dest.Decision -> HomeScreen(ui, onEntered = { entering = true })
+                    dest == Dest.Decision -> HomeScreen(ui, onEntered = { entering = true }, onOpenTrades = { navigate(Dest.Trades.id) })
+                    dest == Dest.Agent -> AgentScreen(onNavigate = { target -> navigate(target) }, onOpenPaperTwin = { navigate(Dest.PaperTwin.id) })
+                    dest == Dest.Trades -> TradesScreen(
+                        trades = tradesUi,
+                        onCloseTrade = { WatchRepository.closeTrade() },
+                        onJournalTrade = { day, stop ->
+                            journalDay = day
+                            journalStop = stop
+                            navigate(Dest.Journal.id, clearJournalOverride = false)
+                        }
+                    )
+                    dest == Dest.PaperTwin -> PaperTwinScreen(ui)
                     dest == Dest.Today -> TodayScreen(ui)
                     dest == Dest.Replay -> ReplayScreen(ui)
                     dest == Dest.FromTheMac -> FromTheMacScreen(ctx)
+                    dest == Dest.ManualNative -> {
+                        val manual by WatchRepository.manual.collectAsState()
+                        com.nifty50ops.watch.ui.manual.ManualScreen(manual,
+                            onTicket = { input, check, gate, reason, context -> WatchRepository.logManualTicket(ctx, input, check, gate, reason, context) },
+                            onOpenJournal = { journalDay = null; journalStop = null; navigate(Dest.Journal.id, clearJournalOverride = false) })
+                    }
+                    dest == Dest.Journal -> {
+                        val manual by WatchRepository.manual.collectAsState()
+                        val todayDay = manual.day.ifEmpty { com.nifty50ops.watch.engine.istDate(ui.now) }
+                        val day = journalDay ?: todayDay
+                        val dayTicks = remember(day, manual.dayTicks.size, ui.mode) {
+                            if (day == manual.day && manual.dayTicks.isNotEmpty()) manual.dayTicks
+                            else TickStore.read(ctx, day)
+                        }
+                        val defaultStop = journalStop ?: manual.watched?.stop
+                        val draft = remember(day, ui.firstGo, ui.decision?.ticket) { WatchRepository.currentJournalDraft(ctx, day) }
+                        com.nifty50ops.watch.ui.manual.JournalScreen(day, dayTicks, defaultStop, draft = draft, onSave = { list ->
+                            list.forEach { j -> WatchRepository.saveJournalTrade(ctx, day, j.trip, j.ex, j.charges, j.stop, j.feelings, j.setupType, j.setup, j.confirmed, j.exitDriver, j.exitNote, j.rules, j.lesson, j.row) }
+                        })
+                    }
                     dest == Dest.AppSettings -> SettingsScreen(settings) { f -> Prefs.update(ctx, f) }
-                    dest == Dest.Ready -> ReadyScreen(onLogin = { destId = Dest.Login.id })
-                    dest == Dest.Login -> LoginScreen(onDone = { destId = Dest.Ready.id })
-                    dest is Dest.Web -> WebScreen(web, settings.webBase, dest)
+                    dest == Dest.Ready -> ReadyScreen(onLogin = { navigate(Dest.Login.id) })
+                    dest == Dest.Login -> LoginScreen(onDone = { navigate(Dest.Ready.id) })
+                    dest is Dest.Web -> WebScreen(web.value, settings.webBase, dest)
                 }
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { AlertBanner(ui.alerts.firstOrNull(), ui.now) }
             }
@@ -132,7 +188,7 @@ fun AppShell(startDest: String? = null) {
     }
 
     if (entering) {
-        val g = ui.firstGo
+        val g = ui.decision?.takeIf { it.state == com.nifty50ops.watch.engine.DayState.GO }?.go ?: ui.firstGo
         ModalBottomSheet(onDismissRequest = { entering = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Ink.surface) {
             EnterSheet(g?.side ?: Side.LONG, g?.entry, g?.stop, g?.target) { e, s, t -> WatchRepository.logTrade(g?.side ?: Side.LONG, e, s, t); entering = false }
         }
@@ -335,10 +391,6 @@ fun SettingsScreen(s: Prefs.Settings, update: ((Prefs.Settings) -> Prefs.Setting
                 val ageStr = if (ago < 60) "${ago}s" else if (ago < 3600) "${ago / 60}m" else "${ago / 3600}h"
                 Text("Last sync: $ageStr ago", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
             }
-        }
-        SettingCard {
-            Text("Coming next", style = MaterialTheme.typography.titleMedium, color = Ink.text)
-            Text("Paytm login (you type the OTP), live watching in the background, the GO alarm over the lock screen, and the battery checklist for HyperOS.", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
     }
 }
