@@ -15,13 +15,18 @@ let EXIT_DRIVERS: [(String, String)] = [("PLAN", "Target / stop hit"), ("PLAN + 
 struct JournalView: View {
     @EnvironmentObject private var model: WatchModel
     @ObservedObject private var manual = ManualModel.shared
+    var overrideDay: String? = nil
+    var overrideStop: Double? = nil
 
     var body: some View {
-        let day = manual.ui.day.isEmpty ? Fmt.date(model.ui.now) : manual.ui.day
-        // Android: remember(day, ui.firstGo, ui.decision?.ticket) — a new GO / ticket re-reads the draft
-        let draftKey = "\(day)|\(model.ui.firstGo.map { String($0.barAt) } ?? "-")|\(model.watcher.ticket.map { String($0.loggedAt) } ?? "-")"
-        JournalForm(day: day, dayTicks: manual.ui.dayTicks, defaultStop: manual.ui.watched?.stop.value,
-                    draft: ManualModel.shared.journalDraft(day: day))
+        let todayDay = manual.ui.day.isEmpty ? Fmt.date(model.ui.now) : manual.ui.day
+        let day = overrideDay ?? todayDay
+        let dayTicks = (day == manual.ui.day && !manual.ui.dayTicks.isEmpty) ? manual.ui.dayTicks : TickStore.shared.read(day: day)
+        let defaultStop = overrideStop ?? manual.ui.watched?.stop.value
+        let draft = ManualModel.shared.journalDraft(day: day)
+        // Android: remember(day, ui.firstGo, ui.decision?.ticket) — a new GO / ticket or override re-reads the draft
+        let draftKey = "\(day)|\(overrideStop.map { String($0) } ?? "-")|\(model.ui.firstGo.map { String($0.barAt) } ?? "-")|\(model.watcher.ticket.map { String($0.loggedAt) } ?? "-")"
+        JournalForm(day: day, dayTicks: dayTicks, defaultStop: defaultStop, draft: draft)
             .id(draftKey)
     }
 }

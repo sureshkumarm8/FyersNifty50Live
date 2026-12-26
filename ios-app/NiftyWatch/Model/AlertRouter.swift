@@ -130,7 +130,8 @@ final class AlertRouter: NSObject, ObservableObject, AlertRouting, UNUserNotific
     /// Only `TIME_CHECK` notifies — the engine already rings STOP/TARGET/TRAIL/TIME EXIT.
     func routeTradeWatchAlert(_ ev: TradeAlertEvent, practice: Bool) {
         guard ev.state == .timeCheck else { return }
-        showBanner(title: ev.title, body: ev.body, urgent: false, at: Clock.nowMs(), practice: practice)
+        let at = practice ? (model?.ui.now ?? Clock.nowMs()) : Clock.nowMs()
+        showBanner(title: ev.title, body: ev.body, urgent: false, at: at, practice: practice)
         guard !practice else { return }
 
         let content = UNMutableNotificationContent()

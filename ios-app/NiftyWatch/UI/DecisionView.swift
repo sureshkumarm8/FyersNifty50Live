@@ -5,6 +5,7 @@ import NiftyEngine
 struct DecisionView: View {
     @EnvironmentObject var model: WatchModel
     let openReplay: () -> Void
+    var openTrades: () -> Void = {}
 
     var body: some View {
         ScrollView {
@@ -13,6 +14,7 @@ struct DecisionView: View {
                 if let d = ui.decision {
                     DecisionHero(d: d, now: ui.now)
                     if d.state == .go || d.state == .inTrade || (d.state == .missed && d.go != nil) { LevelsGrid(d: d, now: ui.now) }
+                    if let open = ui.openTrade { OpenTradeBanner(trade: open, onClick: openTrades) }
                     ActionRow(d: d, goSkippedBarAt: ui.goSkippedBarAt)
                 } else {
                     IdleCard(openReplay: openReplay)
@@ -166,6 +168,41 @@ struct LevelsGrid: View {
                 }
             }
         }
+    }
+}
+
+private struct OpenTradeBanner: View {
+    let trade: TradeRecordDTO
+    let onClick: () -> Void
+
+    var body: some View {
+        let color: Color = {
+            guard let livePts = trade.livePts else { return Ink.done }
+            if livePts > 0 { return Ink.go }
+            if livePts < 0 { return Ink.stop }
+            return Ink.text
+        }()
+        let ptsLabel = trade.livePts.map { "\(TradeLog.shared.signed(pts: $0)) pts" } ?? "live"
+        Button(action: onClick) {
+            HStack(spacing: 10) {
+                Circle().fill(color).frame(width: 8, height: 8)
+                Text("Open trade · \(ptsLabel) · \(trade.heldMin) min")
+                    .font(.numbers(14, .bold))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer()
+                Text("View →")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Ink.text)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(color.opacity(0.55), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 }
 
