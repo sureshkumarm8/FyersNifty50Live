@@ -223,8 +223,9 @@ class Watcher(
         if (t != null) ticks.lastOrNull()?.let { watchTrade(it.spot, now) }
     }
 
-    /** [go] = the GO to decide on (default today's first GO; a later panel GO from PanelGos). */
-    fun decision(now: Long, go: FirstGo? = firstGo): DayDecision {
+    /** Today's decision: on the first GO only (later panel GOs are for the record, PanelGos). */
+    fun decision(now: Long): DayDecision {
+        val go = firstGo
         val last = ticks.lastOrNull()
         val t = ticket
         return decide(DecisionInput(

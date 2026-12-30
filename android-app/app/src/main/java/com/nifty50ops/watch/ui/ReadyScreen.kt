@@ -242,13 +242,25 @@ fun LoginScreen(onDone: () -> Unit) {
     // The exchange needs the API secret, which only the server holds: Vercel by default, or the Mac's
     // local server when the app's web address points at it (phone on USB, adb reverse) — the Mac's
     // .env.local is the secret the daily web login already uses.
-    val base = Prefs.settings.value.webBase.trimEnd('/')
+    // The Mac is reachable only while the USB tunnel (adb reverse) is up; it drops on every reconnect.
+    // When it is down, log in through Vercel instead of failing (2026-12-26). The session lives on the
+    // server that started it, so the exchange must use the same base as init-session.
+    val configured = Prefs.settings.value.webBase.trimEnd('/')
+    var base by remember { mutableStateOf(configured) }
     val viaMac = base.contains("localhost") || base.contains("127.0.0.1")
 
     LaunchedEffect(Unit) {
-        runCatching { withContext(Dispatchers.IO) { Paytm.initLogin(base) } }
-            .onSuccess { (sid, url) -> sessionId = sid; loginUrl = url; state = "Log in with your OTP · exchange via ${if (viaMac) "the Mac (USB)" else "Vercel"}" }
-            .onFailure { state = "Could not start the login: ${it.message}" }
+        val first = runCatching { withContext(Dispatchers.IO) { Paytm.initLogin(configured) } }
+        val macDown = first.isFailure && (configured.contains("localhost") || configured.contains("127.0.0.1"))
+        val r = if (macDown) {
+            android.util.Log.w("N50Login", "Mac unreachable at $configured (${first.exceptionOrNull()?.message}); using Vercel")
+            base = Prefs.DEFAULT_WEB
+            runCatching { withContext(Dispatchers.IO) { Paytm.initLogin(Prefs.DEFAULT_WEB) } }
+        } else first
+        r.onSuccess { (sid, url) -> sessionId = sid; loginUrl = url
+                state = if (macDown) "Log in with your OTP · the Mac isn't reachable over USB, so this goes via Vercel"
+                        else "Log in with your OTP · exchange via ${if (viaMac) "the Mac (USB)" else "Vercel"}" }
+            .onFailure { state = "Could not start the login: ${it.message}" + if (macDown) " (the Mac isn't reachable over USB either)" else "" }
     }
 
     fun handle(url: String): Boolean {
